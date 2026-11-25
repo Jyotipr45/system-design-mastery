@@ -1,0 +1,64 @@
+<Callout type="tldr">
+A web crawler starts from seed URLs and repeatedly **fetches pages, extracts links and schedules new URLs**. The core is the **URL frontier**: prioritised, **polite** (one host at a time, respect robots.txt and crawl delays), and **deduplicated** (Bloom filter for seen URLs, content hashes for duplicate pages). It scales horizontally by **partitioning hosts across workers**.
+</Callout>
+
+## 1. Requirements
+
+- Crawl 1 billion pages/month for a search index; store HTML; re-crawl pages by freshness.
+- Politeness, robots.txt, no infinite traps; extensible (images, PDFs later).
+
+## 2. Estimates
+
+1B pages / month ≈ **400 pages/s** (peak ~800). 500 KB average page → 500 TB/month raw (compress ~4x → ~125 TB). URL set: 10B URLs × 100 bytes = 1 TB → Bloom filter for "seen" ≈ 12 GB at 1% false positives.
+
+## 3. Architecture
+
+<Flow title="Crawler pipeline" height={360}
+  nodes={[
+    { id: 'seed', label: 'Seed URLs', kind: 'log', x: 80, y: 60 },
+    { id: 'fr', label: 'URL frontier', kind: 'queue', x: 280, y: 170, sub: 'priority + per-host queues' },
+    { id: 'dns', label: 'DNS cache', kind: 'dns', x: 480, y: 50 },
+    { id: 'f', label: 'Fetchers', kind: 'worker', x: 480, y: 170, sub: 'robots.txt, rate per host' },
+    { id: 'st', label: 'Content store', kind: 'storage', x: 700, y: 60, sub: 'S3 / HDFS' },
+    { id: 'p', label: 'Parser', kind: 'cpu', x: 700, y: 170, sub: 'extract links' },
+    { id: 'dd', label: 'Dedup', kind: 'lock', x: 700, y: 290, sub: 'Bloom filter + content hash' },
+  ]}
+  edges={['seed-fr', 'fr-f', 'f-dns', 'f-st', 'f-p', 'p-dd', 'dd-fr:new URLs']}
+  scenarios={[{ name: 'One cycle', steps: [
+    'seed>fr: Seeds enter the frontier, ordered by priority (PageRank, freshness, domain importance).',
+    'fr>f: A fetcher takes the next URL from a host queue whose politeness delay has passed.',
+    'f>dns: Resolve via a local DNS cache (DNS is a common bottleneck).',
+    'f>st: Store the raw page (compressed) for the indexer.',
+    'f>p: Parse HTML, normalise and extract links.',
+    'p>dd: Drop already-seen URLs (Bloom filter) and duplicate content (hash/SimHash); new URLs go back into the frontier.',
+  ] }]}
+/>
+
+## 4. The URL frontier (the heart of the design)
+
+| Concern | Mechanism |
+|---|---|
+| Priority | front queues by priority; a selector biased toward high priority |
+| Politeness | back queues: **one queue per host**, each with a "next allowed fetch time" in a min-heap; one worker per host at a time |
+| Freshness | re-crawl schedule per URL based on observed change rate |
+| Scale | partition by `hash(host)` across crawler nodes, so per-host politeness stays local |
+
+## 5. Deep dives
+
+<Deep title="Deduplication" level="Intermediate" open>
+- **URL normalisation** first (lowercase host, remove fragments, sort query params, resolve relative links).
+- **Seen URLs:** Bloom filter (a false positive means we skip a page occasionally: acceptable) backed by a disk-based store for exact checks if needed.
+- **Duplicate content:** ~30% of the web is duplicate. Exact hash (MD5 of normalised text) and near-duplicate fingerprints (SimHash) avoid storing/indexing copies.
+</Deep>
+
+<Deep title="Traps and robustness" level="Advanced">
+Spider traps (infinite calendars, session ids in URLs), max URL length/depth per host, timeouts, max page size, content-type filters, honouring `robots.txt` (cached per host) and `Crawl-delay`, identifying the user agent, and handling redirects/loops.
+</Deep>
+
+<JavaFile path="hld/probabilistic/Demo.java" title="Bloom filter used for seen-URL checks" />
+
+<Takeaways>
+- Frontier = priority + per-host politeness queues.
+- Dedup URLs (Bloom filter) and content (hash/SimHash).
+- Partition by host across workers; cache DNS; guard against traps.
+</Takeaways>

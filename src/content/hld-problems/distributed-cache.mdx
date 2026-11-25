@@ -1,0 +1,57 @@
+<Callout type="tldr">
+A distributed cache (Redis Cluster, Memcached fleet) shards an in-memory key-value store across nodes. Design points: **partitioning** (consistent hashing or hash slots), **replication + automatic failover**, **eviction** (LRU/LFU) and **TTL**, **client routing** (smart clients vs proxies), and protection against **hot keys, stampedes and node loss**. It's a cache, so the database remains the source of truth.
+</Callout>
+
+## Requirements
+
+- get/set/delete with TTL; sub-millisecond latency; 1M+ ops/s; hundreds of GB to TBs of RAM.
+- Scale out by adding nodes with minimal key movement; survive node failures.
+
+## Architecture
+
+<Flow title="Redis Cluster style" height={340}
+  nodes={[
+    { id: 'app', label: 'App servers', kind: 'server', x: 90, y: 170, sub: 'smart client: slot map' },
+    { id: 'm1', label: 'Primary 1', kind: 'cache', x: 400, y: 60, sub: 'slots 0-5460' },
+    { id: 'm2', label: 'Primary 2', kind: 'cache', x: 400, y: 170, sub: 'slots 5461-10922' },
+    { id: 'm3', label: 'Primary 3', kind: 'cache', x: 400, y: 280, sub: 'slots 10923-16383' },
+    { id: 'r1', label: 'Replica 1', kind: 'cache', x: 700, y: 60 },
+    { id: 'r2', label: 'Replica 2', kind: 'cache', x: 700, y: 170 },
+    { id: 'r3', label: 'Replica 3', kind: 'cache', x: 700, y: 280 },
+  ]}
+  edges={['app-m1', 'app-m2', 'app-m3', 'm1-r1:async', 'm2-r2', 'm3-r3']}
+  scenarios={[
+    { name: 'Routing', steps: ['app>m2: slot = CRC16(key) mod 16384. The client caches slot -> node and talks to the owner directly (one hop).', '@m2: If slots moved, the node replies MOVED/ASK and the client refreshes its map.'] },
+    { name: 'Failover', steps: ['@m2: Primary 2 stops answering; the other primaries agree via gossip that it failed.', 'm2>r2: Replica 2 is promoted and takes over the slots. Writes acknowledged by the old primary but not replicated are lost (async).'] },
+  ]}
+/>
+
+## Design decisions
+
+| Decision | Options |
+|---|---|
+| Partitioning | fixed hash slots (Redis: 16,384) or consistent hashing (Memcached clients) |
+| Routing | smart client (no extra hop) vs proxy (Twemproxy, Envoy, simpler clients) |
+| Replication | async replicas per shard; read from replicas only if staleness is OK |
+| Eviction | `allkeys-lru` / `allkeys-lfu` for pure caches; `volatile-*` if mixing persistent keys |
+| Persistence | usually none or RDB snapshots for warm restarts |
+
+<Callout type="think">
+Ask: **"What happens to the database when a cache node dies?"** Its keys miss and fall through. With 10 nodes, losing one sends ~10% of reads to the DB, which must have that headroom, or use replicas to fail over fast. Also ask **"Is any single key hot enough to overload one node?"**
+</Callout>
+
+<Deep title="Hot keys" level="Advanced" open>
+A celebrity profile or a flash-sale item can push one shard to its limit. Detect with sampling / Count-Min Sketch; mitigate with a short-lived **local in-process cache** in front (Caffeine, 1 to 5 s TTL), **key replication** (`item:42#0..7`, read a random copy, write all), or reading hot keys from replicas. See [hot key deep dive](/m/deep-dive/hot-key).
+</Deep>
+
+<Deep title="Memory efficiency" level="Advanced">
+Use compact encodings (Redis hashes with small field counts use ziplist/listpack), avoid huge values (split them), set TTLs on everything, and watch fragmentation. Memcached's slab allocator avoids fragmentation but can strand memory in the wrong slab classes.
+</Deep>
+
+See also: [Caching patterns](/m/hld-concepts/caching), [LRU cache LLD](/m/lld/lru-cache), [stampede prevention](/m/deep-dive/cache-stampede).
+
+<Takeaways>
+- Shard by hash slots / consistent hashing; smart clients route directly.
+- Async replicas + automatic failover; the DB must absorb misses.
+- Plan for hot keys, stampedes and eviction policy.
+</Takeaways>

@@ -1,0 +1,99 @@
+<Callout type="tldr">
+A chat system keeps **persistent connections** (WebSockets) to online users through a fleet of **connection gateways**, routes messages via a **presence/session registry**, **persists** every message (wide-column store partitioned by conversation), delivers to offline users later with **push notifications**, and tracks **sent / delivered / read** receipts. Group chats fan out per member; ordering is per conversation using **sequence numbers**.
+</Callout>
+
+## 1. Requirements
+
+<Cards>
+<Card title="Functional" icon="✅">
+- 1:1 and group chat (up to 256/1024 members).
+- Online/offline delivery, message history across devices.
+- Sent / delivered / read receipts; last seen / online presence.
+- Media (images, video) sharing.
+</Card>
+<Card title="Non-functional" icon="⚙️">
+- 500M DAU, ~40 messages per user per day.
+- Real-time delivery (under 500 ms when online).
+- No message loss; per-conversation ordering.
+- Highly available; end-to-end encryption (mention).
+</Card>
+</Cards>
+
+## 2. Estimates
+
+| | |
+|---|---|
+| Messages/day | 500M × 40 = 20B → **~230K/s**, peak ~1M/s |
+| Concurrent connections | ~100M+ → at ~500K per gateway, **200+ gateway servers** |
+| Storage | 20B × 200 B ≈ 4 TB/day (text only) → ~1.5 PB/year; media to object storage |
+
+## 3. API (over the WebSocket)
+
+```json
+// title: client -> server
+{ "type": "send", "clientMsgId": "c-91f", "conversationId": "conv-7", "body": "hi", "sentAt": 1764230000000 }
+// title: server -> client
+{ "type": "ack", "clientMsgId": "c-91f", "msgId": "m-1029", "seq": 5521 }
+{ "type": "message", "conversationId": "conv-7", "msgId": "m-1029", "seq": 5521, "from": "u-asha", "body": "hi" }
+{ "type": "receipt", "msgId": "m-1029", "status": "READ", "by": "u-ravi" }
+```
+
+## 4. Architecture
+
+<Flow title="Message delivery" height={400}
+  nodes={[
+    { id: 'a', label: 'Asha', kind: 'mobile', x: 70, y: 110 },
+    { id: 'g1', label: 'WS gateway 1', kind: 'server', x: 250, y: 110 },
+    { id: 'chat', label: 'Chat service', kind: 'service', x: 460, y: 200 },
+    { id: 'seq', label: 'Sequencer', kind: 'cpu', x: 460, y: 60, sub: 'per conversation seq' },
+    { id: 'db', label: 'Messages DB', kind: 'db', x: 680, y: 60, sub: 'Cassandra: conv_id, seq' },
+    { id: 'pres', label: 'Presence / sessions', kind: 'cache', x: 680, y: 200, sub: 'user -> gateway' },
+    { id: 'g2', label: 'WS gateway 7', kind: 'server', x: 880, y: 110 },
+    { id: 'r', label: 'Ravi', kind: 'mobile', x: 880, y: 250 },
+    { id: 'push', label: 'APNs / FCM', kind: 'notify', x: 680, y: 340, sub: 'if offline' },
+  ]}
+  edges={['a-g1', 'g1-chat', 'chat-seq', 'chat-db', 'chat-pres', 'chat-g2', 'g2-r', 'chat~push']}
+  scenarios={[
+    { name: 'Ravi online', steps: [
+      'a>g1>chat: Asha sends a message over her WebSocket to the chat service.',
+      'chat>seq: Assign the next sequence number for the conversation (ordering).',
+      'chat>db: Persist it (durability before ack), then ACK Asha: single grey tick (sent).',
+      'chat>pres: Look up Ravi\'s sessions: connected to gateway 7.',
+      'chat>g2>r: Push it down Ravi\'s socket. Ravi\'s app acks -> DELIVERED receipt (two ticks) sent back to Asha.',
+    ] },
+    { name: 'Ravi offline', steps: ['chat>pres: No active session for Ravi.', 'chat>push: Send a push notification. The message waits in the DB.', 'chat>db: When Ravi reconnects, his app syncs: "give me messages after seq 5500 for my conversations".'] },
+  ]}
+/>
+
+## 5. Data model
+
+| Table | Partition key | Clustering | Purpose |
+|---|---|---|---|
+| `messages` | conversation_id | seq DESC | history, paging |
+| `user_inbox` / sync cursors | user_id | conversation_id | per-device last-read/last-delivered seq |
+| `conversations`, `members` (SQL) | conversation_id | | group membership, metadata |
+| presence (Redis) | user_id | | online status, gateway id, last seen (TTL) |
+
+## 6. Deep dives
+
+<Deep title="Ordering and duplicates" level="Advanced" open>
+Timestamps from phones are unreliable, so the server assigns a **per-conversation sequence number** (a counter in the conversation's partition, or a Snowflake id per conversation shard). Clients send a `clientMsgId` so retries after a dropped ack are deduplicated. Clients render by seq and fill gaps by syncing.
+</Deep>
+
+<Deep title="Group messages: fan-out" level="Advanced">
+For small groups (≤ 256), **fan-out on write**: store once per conversation, then deliver to each online member and push to offline ones. Delivery/read receipts in large groups are aggregated (per-member read cursor rather than per-message receipts). For channels with millions of subscribers, switch to fan-out on read (members pull).
+</Deep>
+
+<Deep title="Connections at scale" level="Advanced">
+Gateways are thin and stateful (hold sockets); heartbeats every ~30 s; consistent hashing or a registry maps users to gateways; reconnect with backoff and jitter. WhatsApp famously served ~2M connections per Erlang server. See [WebSockets](/m/hld-concepts/websockets-sse) and [millions of connections](/m/deep-dive/millions-websockets).
+</Deep>
+
+<Deep title="Media and E2E encryption" level="Intermediate">
+Media is uploaded to object storage (pre-signed URL), encrypted client-side; the message carries a pointer + key. With end-to-end encryption (Signal protocol), servers store only ciphertext and can't read messages, so features like server-side search are impossible by design.
+</Deep>
+
+<Takeaways>
+- WebSocket gateways + presence registry + chat service + Cassandra.
+- Persist before ack; per-conversation sequence numbers; client message ids for dedup.
+- Offline: push + sync by cursor; receipts as state updates.
+</Takeaways>

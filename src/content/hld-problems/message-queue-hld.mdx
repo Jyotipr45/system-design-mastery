@@ -1,0 +1,61 @@
+<Callout type="tldr">
+Designing a distributed message queue (Kafka-like) means building a **replicated, partitioned, append-only log**. Brokers store partition segments on disk (sequential I/O, page cache, zero-copy), each partition has a **leader and followers** (in-sync replicas), producers choose **acks** levels, consumers in **groups** track **offsets**, and a **controller** (Raft/KRaft) manages metadata and leader election. Retention is by time/size or **compaction**.
+</Callout>
+
+## Requirements
+
+- Producers publish to topics; multiple consumer groups read independently; replay from any offset.
+- Ordering per key; at-least-once by default, exactly-once optional.
+- Throughput: 1 GB/s+ cluster-wide; durability across broker failures; retention days to forever.
+
+## Architecture
+
+<Flow title="Partition replication" height={340}
+  nodes={[
+    { id: 'p', label: 'Producer', kind: 'client', x: 90, y: 170 },
+    { id: 'L', label: 'Broker 1', kind: 'queue', x: 360, y: 170, sub: 'leader of P0' },
+    { id: 'F1', label: 'Broker 2', kind: 'queue', x: 640, y: 80, sub: 'follower (ISR)' },
+    { id: 'F2', label: 'Broker 3', kind: 'queue', x: 640, y: 260, sub: 'follower (ISR)' },
+    { id: 'ctl', label: 'Controller', kind: 'cpu', x: 360, y: 320, sub: 'KRaft quorum' },
+    { id: 'c', label: 'Consumer group', kind: 'worker', x: 880, y: 170 },
+  ]}
+  edges={['p-L:produce acks=all', 'L-F1:fetch', 'L-F2:fetch', 'ctl~L', 'L-c:fetch from offset']}
+  scenarios={[{ name: 'Write and read', steps: [
+    'p>L: Producer sends a batch to the partition leader.',
+    'L>F1: Followers continuously fetch from the leader and append to their logs.',
+    'L>F2: With acks=all, the leader acks once all in-sync replicas have it (high-watermark advances).',
+    'L>c: Consumers only read up to the high watermark, so they never see data that could be lost.',
+    'ctl>L: If broker 1 dies, the controller elects a new leader from the ISR and bumps the leader epoch.',
+  ] }]}
+/>
+
+## Why it's fast
+
+| Technique | Effect |
+|---|---|
+| Append-only segments | sequential disk writes (hundreds of MB/s even on HDD) |
+| OS page cache | recent data served from memory without JVM heap |
+| Zero-copy (`sendfile`) | disk → socket without copying into user space |
+| Batching + compression | fewer requests, smaller payloads |
+| Partitions | parallelism across brokers and consumers |
+
+## Storage layout
+
+Each partition = a directory of **segments** (e.g. 1 GB files) plus a sparse **offset index** and **time index**. Retention deletes whole old segments (cheap). **Log compaction** keeps only the latest record per key (great for changelogs and CDC).
+
+<Deep title="Delivery guarantees in the design" level="Advanced" open>
+- Producer: `acks=0/1/all`, idempotent producer (producer id + sequence numbers dedupe retries), transactions for atomic writes to several partitions.
+- Broker: `min.insync.replicas` (refuse writes if too few replicas are in sync), no unclean leader election.
+- Consumer: commit offsets after processing (at-least-once) or inside a transaction with output (exactly-once within Kafka).
+See [Kafka concepts](/m/hld-concepts/message-queues-kafka) and the runnable [mini Kafka LLD](/m/lld/pub-sub).
+</Deep>
+
+<Deep title="Push vs pull consumers" level="Intermediate">
+Kafka consumers **pull**: they control their pace (natural backpressure), batch efficiently and can rewind. Push-based brokers (RabbitMQ) give lower latency for small volumes but must manage per-consumer flow control (prefetch limits).
+</Deep>
+
+<Takeaways>
+- Partitioned, replicated append-only log; leaders + ISR; controller via Raft.
+- Sequential I/O, page cache, zero-copy and batching make it fast.
+- Durability knobs: acks, min ISR, idempotent producers; consumers pull and commit offsets.
+</Takeaways>

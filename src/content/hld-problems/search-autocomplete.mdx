@@ -1,0 +1,52 @@
+<Callout type="tldr">
+Typeahead must return the **top 5 to 10 completions for a prefix in under ~100 ms** at very high QPS. Precompute: a **trie** where every node stores its **top-k completions**, built offline from aggregated query logs and served from memory (sharded by prefix, replicated, cached at the edge and in the browser). A separate **data pipeline** aggregates query frequencies (with time decay for trends) and rebuilds/updates the trie periodically.
+</Callout>
+
+## 1. Requirements
+
+- Top 10 suggestions per prefix, ranked by popularity (optionally personalised/localised).
+- Latency under 100 ms; 10M DAU × ~10 keystroke requests each ≈ 100M+ requests/day, peaks of 20K+/s.
+- Suggestions updated hourly or daily; filter offensive terms.
+
+## 2. Two separate paths
+
+<Flow title="Serving path and data collection path" height={370}
+  nodes={[
+    { id: 'u', label: 'User typing', kind: 'user', x: 80, y: 100 },
+    { id: 'cdn', label: 'CDN / browser cache', kind: 'cdn', x: 270, y: 100 },
+    { id: 'ac', label: 'Autocomplete svc', kind: 'service', x: 480, y: 100, sub: 'trie in memory' },
+    { id: 'logs', label: 'Query logs', kind: 'stream', x: 270, y: 280, sub: 'Kafka' },
+    { id: 'agg', label: 'Aggregator', kind: 'worker', x: 480, y: 280, sub: 'Spark/Flink: counts + decay' },
+    { id: 'tb', label: 'Trie builder', kind: 'cpu', x: 700, y: 280 },
+    { id: 'snap', label: 'Trie snapshots', kind: 'storage', x: 880, y: 190, sub: 'S3' },
+  ]}
+  edges={['u-cdn:GET /suggest?q=sys', 'cdn-ac', 'u~logs:searches', 'logs-agg', 'agg-tb', 'tb-snap', 'snap-ac:load']}
+  scenarios={[
+    { name: 'Serve', steps: ['u>cdn: Debounced request for prefix "sys" (only after ~100 ms pause).', 'cdn>ac: Popular prefixes are cached at the edge for minutes; misses go to the service.', '@ac: Walk 3 trie nodes; the node for "sys" already holds its top 10 list: O(prefix length).'] },
+    { name: 'Build', steps: ['u>logs: Completed searches (not keystrokes) are logged.', 'logs>agg: Aggregate counts per query per hour, apply time decay so trends rise and fade.', 'agg>tb: Build a new trie with top-k at each node; filter blocked terms.', 'tb>snap>ac: Publish a snapshot; servers load it and swap atomically (blue-green).'] },
+  ]}
+/>
+
+<JavaFile path="hld/search/Demo.java" title="Trie with top-k cached per node" />
+
+## 3. Deep dives
+
+<Deep title="Why store top-k at every node?" level="Intermediate" open>
+Without it, answering "sys" means traversing the entire subtree below it (could be millions of queries) and sorting. Caching the top-k at each node turns a query into a walk of length |prefix|, trading memory (k entries per node) for latency. Limit prefix length (e.g. 20 chars) and k (10).
+</Deep>
+
+<Deep title="Scaling the trie" level="Advanced">
+- **Shard by prefix** (a to c, d to f...), rebalanced by traffic since some letters are much hotter; or by the first two characters.
+- **Replicate** each shard for read throughput; it's read-only between rebuilds, so replication is trivial.
+- Alternatives: store prefix → top-k directly in a KV store (Redis, Cassandra) instead of an in-memory trie; Elasticsearch completion suggester (FST-based).
+</Deep>
+
+<Deep title="Client-side tricks" level="Intermediate">
+Debounce keystrokes, cancel in-flight requests, cache responses per prefix in the browser, and prefetch results for likely next characters. These cut server load by multiples.
+</Deep>
+
+<Takeaways>
+- Precompute: trie with top-k per node, served from memory.
+- Separate offline aggregation pipeline with decay, periodic rebuilds and atomic swaps.
+- Shard by prefix, replicate, cache at CDN and client, debounce.
+</Takeaways>
