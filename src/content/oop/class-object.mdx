@@ -1,0 +1,130 @@
+<Callout type="tldr">
+A **class** is a blueprint that says what data (fields) and actions (methods) something has. An **object** is one real thing built from that blueprint, living in memory with its own values. One class, many objects. In LLD, every noun you keep from the requirements becomes a class.
+</Callout>
+
+<Callout type="analogy">
+The architect's drawing of a flat is the **class**. Flat 101 and Flat 102 built from that drawing are **objects**. Same layout, but Flat 101 has blue walls and Asha living in it, Flat 102 has white walls and Ravi. Painting 101 does not change 102. The building's name, painted once at the gate, is **static**: shared by all flats.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+When you read a requirement, ask: **"Is this a thing with its own data and behaviour, or just a value describing another thing?"** A *Ticket* has an id, entry time, and can compute duration: class. A *colour* of a car is a value: field. Then ask: **"What must be true for this object to be valid?"** That answer goes into the constructor.
+</Callout>
+
+## The anatomy of a class
+
+| Part | What it is | Example in `BankAccount` |
+|---|---|---|
+| Instance field | Data each object has its own copy of | `balanceInPaise`, `owner` |
+| Static field | One copy shared by the whole class | `accountsOpened` |
+| Constructor | Code that runs once on `new`, builds a **valid** object | rejects a blank owner |
+| Instance method | Behaviour that uses this object's data | `deposit`, `withdraw` |
+| Static method | Behaviour that needs no object | `BankAccount.accountsOpened()` |
+| `this` | Reference to the current object | `this.owner = owner` |
+
+<JavaFolder dir="oop/classobject" title="Class and object: a bank account" />
+
+## What happens in memory
+
+When you write `BankAccount a = new BankAccount("Asha", 10_000);`:
+
+1. The JVM allocates space for a new object on the **heap**.
+2. Fields get default values (0, null, false), then the constructor runs and sets real values.
+3. The variable `a` lives on the **stack** of the current method and holds a **reference** (think: an address) to the heap object.
+
+So `BankAccount c = a;` does **not** copy the account. It copies the reference. `a` and `c` point to the same object, which is why depositing through `c` changes `a`.
+
+<Flow title="Stack references pointing to heap objects" height={260}
+  nodes={[
+    { id: 'a', label: 'var a', kind: 'cpu', x: 120, y: 70, sub: 'stack' },
+    { id: 'c', label: 'var c', kind: 'cpu', x: 120, y: 190, sub: 'stack' },
+    { id: 'b', label: 'var b', kind: 'cpu', x: 120, y: 130, sub: 'stack' },
+    { id: 'o1', label: 'ACC-1 Asha', kind: 'storage', x: 560, y: 90, sub: 'heap object' },
+    { id: 'o2', label: 'ACC-2 Ravi', kind: 'storage', x: 560, y: 200, sub: 'heap object' },
+    { id: 'cls', label: 'BankAccount.class', kind: 'db', x: 860, y: 145, sub: 'static: accountsOpened=2' },
+  ]}
+  edges={['a-o1', 'c-o1', 'b-o2', 'o1~cls', 'o2~cls']}
+  scenarios={[{ name: 'References', steps: [
+    'a>o1: new BankAccount("Asha") creates an object on the heap; a holds its reference.',
+    'b>o2: A second object, completely independent state.',
+    'c>o1: c = a copies the REFERENCE, not the object. Both arrows point at ACC-1.',
+    'o1>cls: Static fields live once per class, shared by every object.',
+  ] }]}
+/>
+
+## Constructors build valid objects
+
+A constructor's job is to make an **invalid object impossible**. If a bank account must have an owner, reject a blank owner in the constructor. Then every method can assume the object is valid, and you never write `if (owner == null)` again.
+
+```java
+// title: BAD BankAccount with a no-arg constructor and setters
+BankAccount acc = new BankAccount();   // owner = null, balance = 0: half-built object
+acc.setBalance(-500);                  // nothing prevents a negative balance
+```
+
+```java
+// title: GOOD constructor enforces the rules
+BankAccount acc = new BankAccount("Asha", 10_000);  // valid from the first moment
+acc.withdraw(50_000);                               // throws: insufficient funds
+```
+
+<Callout type="tip">
+Use **constructor chaining** (`this(owner, 0)`) so validation lives in exactly one constructor. Every other constructor delegates to it.
+</Callout>
+
+## Static vs instance: the decision rule
+
+- Does the data differ per object? **Instance field.**
+- Is it the same for all objects (a constant, a counter of objects created)? **Static field.**
+- Does the method need any object's data? **Instance method.** Otherwise it can be **static** (a pure helper).
+
+<Callout type="warn">
+Static mutable state (like `accountsOpened++`) is **shared across threads**, so it is not thread-safe as written. In real code use an `AtomicInteger`, or better, avoid static mutable state and inject a counter or ID generator. In LLD rounds, static mutable state is often a code smell.
+</Callout>
+
+<Deep title="equals, hashCode and identity" level="Intermediate">
+
+- `a == b` compares **references** (is it the same object?).
+- `a.equals(b)` compares **meaning**, but only if you override it. The default `equals` is `==`.
+- If you override `equals` you **must** override `hashCode` consistently, otherwise `HashMap` and `HashSet` break: two equal objects in different buckets.
+- **Entities** (an Account with an id) usually compare by id. **Value objects** (Money, Address) compare by all fields, and Java `record`s generate this for you.
+
+```java
+record Point(int x, int y) {}             // equals, hashCode, toString generated
+new Point(1, 2).equals(new Point(1, 2));  // true
+```
+</Deep>
+
+<Deep title="Object lifecycle and garbage collection" level="Intermediate">
+
+An object lives as long as something **reachable** references it. When no live reference (from a stack, a static field, or another reachable object) points to it, the garbage collector may reclaim it. You do not free memory manually in Java, but you can still **leak** memory by keeping references in long-lived collections (a static `Map` that only grows is the classic leak, and a cache without eviction is the same bug).
+</Deep>
+
+<Deep title="Why money is stored as long paise, not double" level="Beginner">
+
+`0.1 + 0.2` in `double` is `0.30000000000000004`. Floating point cannot represent most decimal fractions exactly. For money, store the smallest unit (paise, cents) in a `long`, or use `BigDecimal`. Interviewers notice this.
+</Deep>
+
+## Interview questions
+
+<QA q="What is the difference between a class and an object?">
+A class is a type definition: fields and methods, a blueprint. An object is an instance of that class created at runtime with `new`, with its own state on the heap. Many objects can share one class.
+</QA>
+<QA q="Can a constructor be private? Why would you do that?">
+Yes. To control creation: Singletons, static factory methods (`Email.of(raw)`), or utility classes that should never be instantiated. Records and enums also rely on controlled construction.
+</QA>
+<QA q="Is Java pass by value or pass by reference?">
+Always **pass by value**. For objects, the value passed is the reference. So a method can mutate the object the reference points to, but reassigning the parameter inside the method does not affect the caller's variable.
+</QA>
+<QA q="Why not put validation in setters instead of the constructor?">
+Because between `new` and the setters the object is invalid, and nothing forces callers to call the setters at all. Validate in the constructor and prefer behaviour methods (`deposit`) over raw setters.
+</QA>
+
+<Takeaways>
+- Class = blueprint, object = instance with its own state on the heap.
+- Variables hold references; assigning a reference does not copy the object.
+- Constructors make invalid objects impossible. Chain them so validation lives once.
+- Static = per class, instance = per object. Avoid static mutable state.
+- Money in `long` minor units or `BigDecimal`, never `double`.
+</Takeaways>

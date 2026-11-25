@@ -1,0 +1,90 @@
+<Callout type="tldr">
+**Favour composition over inheritance:** build behaviour by **holding** other objects (HAS-A) and delegating to them, rather than **extending** a class (IS-A). Composition gives you runtime flexibility, avoids class explosions, and does not break when a parent class changes its internals. Use inheritance only for genuine, stable IS-A hierarchies.
+</Callout>
+
+<Callout type="analogy">
+Inheritance is like a tattoo: decided once, hard to change, and you carry everything that came with it. Composition is like clothes and accessories: combine a jacket, a watch and shoes however you like, and swap them at any time.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+When you want to reuse code, ask: **"Is the child truly a kind of the parent everywhere, or do I just want some of its behaviour?"** If you only want behaviour, hold an object that provides it. And if you see classes named after combinations (`FlyingQuackingDuck`, `LoggedCachedRetriedService`), that is inheritance trying to do composition's job.
+</Callout>
+
+<JavaFile path="oop/composition/Demo.java" />
+
+## Two problems composition solves
+
+<Tabs labels={['Fragile base class', 'Class explosion']}>
+<Tab>
+
+`CountingListBad extends ArrayList` overrides both `add` and `addAll`. Whether elements get counted once or twice depends on whether `ArrayList.addAll` internally calls `add`, an **implementation detail** of the parent. If the JDK changes, your class silently breaks. The composed `CountingList` only uses the public `List` contract, so it cannot be broken by internals.
+
+</Tab>
+<Tab>
+
+With inheritance, every combination of behaviours needs a class: 3 fly behaviours × 3 quack behaviours = 9 classes, and it grows multiplicatively. With composition, you have 3 + 3 small classes and combine them at construction time, even changing them at runtime (`rubber.setFly(new Rocket())`).
+
+</Tab>
+</Tabs>
+
+<ClassDiagram title="Composed behaviours (this is the Strategy pattern)"
+  classes={[
+    { name: 'Duck', x: 250, y: 10, fields: ['- fly: FlyBehavior', '- quack: QuackBehavior'], methods: ['+ show()', '+ setFly(FlyBehavior)'] },
+    { name: 'FlyBehavior', kind: 'interface', x: 40, y: 190, methods: ['+ fly(): String'] },
+    { name: 'QuackBehavior', kind: 'interface', x: 470, y: 190, methods: ['+ quack(): String'] },
+    { name: 'Wings', x: 0, y: 320, w: 110 },
+    { name: 'NoFly', x: 120, y: 320, w: 110 },
+    { name: 'Rocket', x: 240, y: 320, w: 110 },
+    { name: 'LoudQuack', x: 420, y: 320, w: 130 },
+    { name: 'Squeak', x: 560, y: 320, w: 110 },
+  ]}
+  relations={[
+    { from: 'Duck', to: 'FlyBehavior', type: 'composition' },
+    { from: 'Duck', to: 'QuackBehavior', type: 'composition' },
+    { from: 'Wings', to: 'FlyBehavior', type: 'implements' },
+    { from: 'NoFly', to: 'FlyBehavior', type: 'implements' },
+    { from: 'Rocket', to: 'FlyBehavior', type: 'implements' },
+    { from: 'LoudQuack', to: 'QuackBehavior', type: 'implements' },
+    { from: 'Squeak', to: 'QuackBehavior', type: 'implements' },
+  ]}
+/>
+
+## Patterns built on composition
+
+[Strategy](/m/patterns/strategy), [Decorator](/m/patterns/decorator), [State](/m/patterns/state), [Bridge](/m/patterns/bridge), [Proxy](/m/patterns/proxy), [Composite](/m/patterns/composite), [Observer](/m/patterns/observer): most of the GoF book is composition. That is why learning this principle makes patterns feel obvious.
+
+| | Inheritance | Composition |
+|---|---|---|
+| Relationship | IS-A | HAS-A |
+| Bound | compile time | runtime, swappable |
+| Coupling | to parent internals | to a public interface |
+| Reuse granularity | whole class | exactly the behaviour needed |
+| Testing | hard to isolate the parent | inject fakes easily |
+| Cost | less code initially | a few more small classes, delegation methods |
+
+<Callout type="senior">
+This does not mean "never inherit". Inheritance is right for **type hierarchies with a shared contract and stable core** (`Vehicle → Car`, `Piece → Knight` in chess, framework base classes like `HttpServlet`). The heuristic is about **reuse**: reach for composition first when the goal is sharing behaviour.
+</Callout>
+
+<Deep title="Delegation boilerplate and how to reduce it" level="Practical">
+
+A wrapper that implements a large interface must forward many methods. Options: implement a smaller interface (ISP), extend a JDK skeleton class like `AbstractList` (which is designed for extension), use Lombok `@Delegate`, or in Kotlin use `by` delegation. Spring AOP and dynamic proxies also compose behaviour (transactions, caching) without manual forwarding.
+</Deep>
+
+## Interview questions
+
+<QA q="Why is 'composition over inheritance' recommended?">
+Lower coupling (only to public contracts), runtime flexibility (swap behaviours), no combinatorial class explosion, and easier testing. Inheritance exposes subclasses to parent implementation changes.
+</QA>
+<QA q="Give an example from your projects.">
+For example a notification service that holds a `List<NotificationChannel>` instead of `EmailSmsPushNotifier extends EmailNotifier`; or a pricing engine that holds a `PricingStrategy` set per tenant.
+</QA>
+
+<Takeaways>
+- Reuse behaviour by holding objects and delegating.
+- Inheritance only for true, stable IS-A hierarchies.
+- Composition prevents fragile base classes and class explosions.
+- Most design patterns are composition in disguise.
+</Takeaways>

@@ -1,0 +1,99 @@
+<Callout type="tldr">
+Use an **interface** to define a **capability or contract** that unrelated classes can share (`Payable`, `Comparable`, `PricingStrategy`). Use an **abstract class** when related classes share **state and partial implementation** (`Vehicle` with a plate number and common methods). A class can implement many interfaces but extend only one class. When in doubt, start with an interface.
+</Callout>
+
+<Callout type="analogy">
+An **interface** is a job description: "can drive", "can cook". Anyone who meets it can do the job, a chef or a robot. An **abstract class** is a half-built house from a builder: walls and plumbing already there (shared state and code), you finish the rooms your way.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask three questions:
+1. **Do implementations share fields or code?** Yes → abstract class (maybe *plus* an interface). No → interface.
+2. **Is this a capability that unrelated classes might have?** Yes → interface (`Refundable` fits orders and subscriptions).
+3. **Might a class need several of these?** Yes → interfaces, since you only get one `extends`.
+</Callout>
+
+## Side by side
+
+| Feature | Interface | Abstract class |
+|---|---|---|
+| Instance fields (state) | No (only `public static final` constants) | Yes |
+| Constructors | No | Yes |
+| Method bodies | `default`, `static`, `private` methods (Java 8/9+) | Any |
+| Access of abstract methods | Implicitly `public` | Any except `private` |
+| Multiple inheritance | A class can implement many | A class can extend one |
+| Models | CAN-DO (capability) | IS-A (family with shared core) |
+| Evolution | Add `default` methods safely | Add concrete methods safely |
+| Lambdas | Yes if it has exactly one abstract method | No |
+
+<JavaFile path="oop/interfaces/Demo.java" />
+
+<ClassDiagram title="Capabilities as interfaces, shared core as an abstract class"
+  classes={[
+    { name: 'Payable', kind: 'interface', x: 20, y: 10, methods: ['+ amountDuePaise(): long', '+ isFree(): boolean (default)'] },
+    { name: 'Refundable', kind: 'interface', x: 290, y: 10, methods: ['+ refund()'] },
+    { name: 'Trackable', kind: 'interface', x: 540, y: 10, methods: ['+ trackingId(): String'] },
+    { name: 'Order', kind: 'abstract', x: 20, y: 190, fields: ['# id: String', '- refunded: boolean'], methods: ['+ summary(): String', '# markRefunded()'] },
+    { name: 'OnlineOrder', x: 340, y: 200, methods: ['+ amountDuePaise()', '+ refund()', '+ trackingId()'] },
+    { name: 'StoreOrder', x: 20, y: 370, methods: ['+ amountDuePaise()'] },
+  ]}
+  relations={[
+    { from: 'Order', to: 'Payable', type: 'implements' },
+    { from: 'OnlineOrder', to: 'Order', type: 'inherits' },
+    { from: 'OnlineOrder', to: 'Refundable', type: 'implements' },
+    { from: 'OnlineOrder', to: 'Trackable', type: 'implements' },
+    { from: 'StoreOrder', to: 'Order', type: 'inherits' },
+  ]}
+/>
+
+## The best of both: interface + skeletal abstract class
+
+The JDK does this everywhere: `List` (interface) + `AbstractList` (skeleton) + `ArrayList` (concrete). Callers depend on the interface; implementers can extend the skeleton to avoid boilerplate.
+
+```java
+interface PricingStrategy { long fee(Ticket t, Instant exit); }
+
+abstract class TimeBasedPricing implements PricingStrategy {   // shared helper code
+    protected long hours(Ticket t, Instant exit) {
+        long mins = Duration.between(t.entry(), exit).toMinutes();
+        return Math.max(1, (mins + 59) / 60);                  // round up, minimum 1 hour
+    }
+}
+class HourlyPricing extends TimeBasedPricing {
+    public long fee(Ticket t, Instant exit) { return hours(t, exit) * 4_000; }
+}
+```
+
+<Callout type="interview">
+A crisp answer: *"Interfaces define what a type can do and allow multiple inheritance of type; abstract classes share state and code among closely related classes. I default to interfaces for contracts, and add an abstract base class only when implementations genuinely share state or logic."*
+</Callout>
+
+<Deep title="Default methods: power and pitfalls" level="Intermediate">
+
+Default methods were added in Java 8 so interfaces like `Collection` could gain `stream()` without breaking every implementation. Use them for **convenience methods built on the abstract ones** (`isFree()` built on `amountDuePaise()`). Do not use them to sneak state-dependent logic into interfaces. If two interfaces provide the same default method, the implementing class must override it and pick one with `A.super.method()`.
+</Deep>
+
+<Deep title="Functional interfaces" level="Intermediate">
+
+An interface with exactly one abstract method can be implemented with a lambda: `Payable p = () -> 0;`. Strategies, handlers and callbacks are often functional interfaces, which keeps LLD code short. Mark them with `@FunctionalInterface` so the compiler enforces it.
+</Deep>
+
+## Interview questions
+
+<QA q="Can an abstract class have a constructor? Why, if you can't instantiate it?">
+Yes. It runs when a subclass is constructed (via `super(...)`) to initialise the shared state.
+</QA>
+<QA q="Can an interface have private methods?">
+Yes, since Java 9, as helpers for default and static methods.
+</QA>
+<QA q="An abstract class with no abstract methods: why?">
+To prevent direct instantiation while sharing code, for example a base controller or `HttpServlet`.
+</QA>
+
+<Takeaways>
+- Interface = capability/contract, many per class. Abstract class = shared state and code, one per class.
+- Default to interfaces; add an abstract skeleton when implementations share logic.
+- Depend on interfaces in your services.
+</Takeaways>

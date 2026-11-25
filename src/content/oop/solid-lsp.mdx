@@ -1,0 +1,72 @@
+<Callout type="tldr">
+**Liskov Substitution Principle:** objects of a subclass must be usable **anywhere the parent is expected**, without breaking the program or surprising the caller. If code written for `Rectangle` breaks when given a `Square`, the hierarchy is wrong. LSP is the test that tells you whether inheritance is legitimate.
+</Callout>
+
+<Callout type="analogy">
+If a recipe says "use any milk", then cow, buffalo and oat milk should all work. If oat milk makes the recipe explode, oat milk is not a valid substitute for "milk" in that recipe, no matter what the label says.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+For each override ask: **"Does the child keep every promise the parent made?"** Specifically:
+- Does it accept **at least** the inputs the parent accepts? (no stronger preconditions)
+- Does it guarantee **at least** what the parent guarantees? (no weaker postconditions)
+- Does it keep the parent's **invariants** (rules that are always true)?
+- Does it throw new exceptions the caller would not expect? (like `UnsupportedOperationException`)
+</Callout>
+
+<JavaFile path="oop/lsp/Demo.java" />
+
+## The famous violations
+
+<Cards>
+<Card title="Square extends Rectangle" icon="⬛">
+`Rectangle` promises that `setWidth` leaves the height alone. `Square` breaks that to stay square. Code that resizes rectangles computes wrong areas when handed a square.
+</Card>
+<Card title="Penguin extends Bird" icon="🐧">
+`Bird` promises `fly()`. `Penguin.fly()` throws. Any loop over birds crashes. Fix: separate `Flyer` capability.
+</Card>
+<Card title="ReadOnlyList extends ArrayList" icon="📕">
+`add()` throws `UnsupportedOperationException`. The JDK's own `Collections.unmodifiableList` has this flaw by design; it is a known trade-off.
+</Card>
+<Card title="Stricter validation in a child" icon="🚫">
+`Account.withdraw(any positive amount)` but `SavingsAccount.withdraw` rejects anything over 10,000. Callers of `Account` get surprises. Model the limit explicitly in the parent contract instead.
+</Card>
+</Cards>
+
+## Fixing LSP violations
+
+1. **Model capabilities as interfaces** (`Flyer`, `Swimmer`) instead of forcing everything into one base class.
+2. **Make value types immutable.** An immutable `Square` and `Rectangle` both implementing `Shape` cannot violate each other's setters because there are none.
+3. **Put the variation in the contract.** If some accounts have withdrawal limits, add `withdrawalLimit()` to `Account` so every caller knows to check it.
+4. **Prefer composition** when the child would need to disable parent behaviour.
+
+<Callout type="interview">
+In LLD rounds, LSP comes up as: *"Why did you make `Vehicle` abstract and not let `ElectricCar` override `refuel()` to throw?"* Answer: throwing from an override breaks substitutability; instead model fuel type as a capability (`Refuelable`, `Chargeable`) so only vehicles that support it expose it.
+</Callout>
+
+<Deep title="Design by contract: the formal rules" level="Advanced">
+
+For an override to be safe (Bertrand Meyer, Barbara Liskov):
+- **Preconditions** cannot be strengthened in the subtype.
+- **Postconditions** cannot be weakened in the subtype.
+- **Invariants** of the supertype must be preserved.
+- **History constraint:** the subtype must not allow state changes the supertype forbids (a mutable subtype of an immutable type breaks this).
+- Method parameter types are contravariant, return types covariant (Java allows covariant returns).
+</Deep>
+
+## Interview questions
+
+<QA q="How do you detect LSP violations?">
+Overrides that throw `UnsupportedOperationException`, empty overrides that do nothing, `instanceof` checks in callers to special-case a subtype, and tests written for the parent that fail for the child.
+</QA>
+<QA q="Is LSP only about inheritance?">
+It applies to any subtyping, including interface implementations. Every implementation of `PaymentGateway` must honour the contract, for example "charge is idempotent for the same key".
+</QA>
+
+<Takeaways>
+- Subtypes must keep every promise of the parent.
+- Throwing or no-op overrides and `instanceof` checks are red flags.
+- Fix with capability interfaces, immutability, or composition.
+</Takeaways>

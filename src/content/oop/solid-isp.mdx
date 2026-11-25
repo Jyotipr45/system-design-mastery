@@ -1,0 +1,64 @@
+<Callout type="tldr">
+**Interface Segregation Principle:** clients should not be forced to depend on methods they do not use. Prefer **several small, role-based interfaces** (`Printer`, `Scanner`, `Fax`) over one fat interface (`MultiFunctionDevice`). Fat interfaces force fake implementations that throw, which also breaks LSP.
+</Callout>
+
+<Callout type="analogy">
+A TV remote with 80 buttons when you only use 6. Worse, imagine every remote manufacturer being forced to include all 80, even for a fan. Small, purpose-built remotes are easier to build and to use.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Look at each interface from the **caller's** side: **"Which methods does this caller actually use?"** If different callers use disjoint subsets, split the interface along those subsets. Also look at implementers: any method implemented as `throw new UnsupportedOperationException()` is a split waiting to happen.
+</Callout>
+
+<JavaFile path="oop/isp/Demo.java" />
+
+<ClassDiagram title="Role interfaces"
+  classes={[
+    { name: 'Printer', kind: 'interface', x: 20, y: 10, methods: ['+ print(doc)'] },
+    { name: 'Scanner', kind: 'interface', x: 260, y: 10, methods: ['+ scan(doc): String'] },
+    { name: 'Fax', kind: 'interface', x: 500, y: 10, methods: ['+ fax(doc, number)'] },
+    { name: 'BasicPrinter', x: 20, y: 170 },
+    { name: 'OfficeMachine', x: 300, y: 170 },
+    { name: 'PayslipService', x: 20, y: 300, methods: ['+ printPayslip(emp)'] },
+  ]}
+  relations={[
+    { from: 'BasicPrinter', to: 'Printer', type: 'implements' },
+    { from: 'OfficeMachine', to: 'Printer', type: 'implements' },
+    { from: 'OfficeMachine', to: 'Scanner', type: 'implements' },
+    { from: 'OfficeMachine', to: 'Fax', type: 'implements' },
+    { from: 'PayslipService', to: 'Printer', type: 'association', label: 'needs only' },
+  ]}
+/>
+
+## ISP in real LLD problems
+
+- **Vending machine:** `UserOperations` (select, insert coin, cancel) vs `AdminOperations` (refill, collect cash). The user panel never sees refill methods.
+- **Parking lot:** `EntryGate` (issue ticket) vs `ExitGate` (pay, open barrier).
+- **Repository:** `ReadRepository<T>` (find) vs `WriteRepository<T>` (save, delete), useful for CQRS and read-only replicas.
+- **Library:** `Borrowable` vs `Reservable`; reference books are not borrowable.
+
+<Callout type="tip">
+In Spring Data, extending `Repository` and declaring only the methods you need (instead of `JpaRepository` with 20+ methods) is ISP applied, and it stops callers from doing things like `deleteAll()` by accident.
+</Callout>
+
+<Deep title="ISP and dependency size" level="Intermediate">
+
+Fat interfaces create unnecessary coupling: changing a method signature that only fax users need forces recompiling and retesting payslip code. In microservices, the same idea applies to APIs and events: consumers should depend on narrow contracts (a specific event type) rather than one giant "EverythingChanged" event.
+</Deep>
+
+## Interview questions
+
+<QA q="ISP vs SRP?">
+SRP is about why an implementation changes (one reason). ISP is about what a client depends on (only what it uses). They often lead to the same split, viewed from different sides.
+</QA>
+<QA q="Can ISP be overdone?">
+Yes: one interface per method makes code hard to navigate. Group methods that are used together by the same kind of client.
+</QA>
+
+<Takeaways>
+- Small, role-based interfaces.
+- Split along what different clients use.
+- Throwing implementations signal a fat interface.
+</Takeaways>

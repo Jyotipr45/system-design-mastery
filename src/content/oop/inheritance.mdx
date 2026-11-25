@@ -1,0 +1,109 @@
+<Callout type="tldr">
+Inheritance lets a class (**subclass**) reuse and specialise another (**superclass**) using `extends`. It models an **IS-A** relationship: an Engineer *is an* Employee. Use it for true type hierarchies with shared behaviour, and prefer [composition](/m/oop/composition-over-inheritance) when you just want to reuse code.
+</Callout>
+
+<Callout type="analogy">
+All vehicles have wheels, an engine and can `start()`. A truck is a vehicle that also has cargo capacity. You don't redesign wheels for trucks; you inherit them and add what is special.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Before writing `extends`, run two tests:
+1. **IS-A test:** is every Child genuinely a kind of Parent, in every situation? (A Square is a Rectangle in maths, but not if rectangles can have width and height set independently.)
+2. **Substitution test ([LSP](/m/oop/solid-lsp)):** can I pass a Child anywhere a Parent is expected without surprising the caller?
+If either fails, use composition or an interface instead.
+</Callout>
+
+<JavaFile path="oop/inheritance/Demo.java" />
+
+<ClassDiagram title="Employee hierarchy"
+  classes={[
+    { name: 'Employee', kind: 'abstract', x: 260, y: 10, fields: ['- name: String', '# baseSalary: long'], methods: ['+ monthlyPay(): long (final)', '# bonus(): long (abstract)', '+ describe(): String'] },
+    { name: 'Engineer', x: 60, y: 220, fields: ['- level: int'], methods: ['# bonus()'] },
+    { name: 'Manager', x: 460, y: 220, fields: ['- reports: int'], methods: ['# bonus()', '+ describe()'] },
+    { name: 'SeniorManager', x: 460, y: 380, methods: ['# bonus()'] },
+  ]}
+  relations={[
+    { from: 'Engineer', to: 'Employee', type: 'inherits' },
+    { from: 'Manager', to: 'Employee', type: 'inherits' },
+    { from: 'SeniorManager', to: 'Manager', type: 'inherits' },
+  ]}
+/>
+
+## Key rules to know
+
+- Java supports **single inheritance of classes** (one `extends`), but a class can implement many interfaces.
+- `super(...)` must be the **first** statement of a constructor. The parent part of the object is always built first (run the demo to see the order).
+- `final` on a class prevents subclassing; on a method prevents overriding. `monthlyPay()` is final so subclasses customise only `bonus()`.
+- `private` members are not inherited (not visible); `protected` ones are.
+- `super.method()` calls the parent's version, useful to extend rather than replace behaviour.
+
+<Sequence title="What happens on new SeniorManager(...)"
+  participants={['Caller', 'SeniorManager', 'Manager', 'Employee', 'Object']}
+  messages={[
+    'Caller>SeniorManager: new SeniorManager(...)',
+    'SeniorManager>Manager: super(name, base, reports) | must be the first line',
+    'Manager>Employee: super(name, base)',
+    'Employee>Object: super() implicit | every class extends Object',
+    'Object-->Employee: done',
+    'note Employee: set name, baseSalary',
+    'Employee-->Manager: done',
+    'note Manager: set reports',
+    'Manager-->SeniorManager: done',
+    'SeniorManager-->Caller: fully built object',
+  ]}
+/>
+
+## Types of inheritance
+
+| Type | Java support | Example |
+|---|---|---|
+| Single | yes | `Engineer extends Employee` |
+| Multilevel | yes | `SeniorManager extends Manager extends Employee` |
+| Hierarchical | yes | Engineer and Manager both extend Employee |
+| Multiple (classes) | **no** | avoids the diamond problem |
+| Multiple (interfaces) | yes | `class A implements B, C` |
+
+<Callout type="warn" title="When inheritance hurts">
+- **Fragile base class:** changing the parent silently breaks children.
+- **Deep hierarchies** (4+ levels) are hard to follow; behaviour is smeared across files.
+- **Inheritance for code reuse only** (e.g. `Stack extends Vector` in old JDK) exposes methods that make no sense for the child.
+- **Combinatorial explosion:** `FlyingSwimmingQuackingDuck`. Composition solves this.
+</Callout>
+
+<Deep title="The diamond problem and why Java forbids multiple class inheritance" level="Intermediate">
+
+If `C extends A, B` and both A and B define `hello()`, which one does C get? C++ needs virtual inheritance to resolve it. Java avoids it for classes entirely. With **default methods** in interfaces the same conflict can appear; Java forces you to override and choose explicitly: `A.super.hello()`.
+</Deep>
+
+<Deep title="Sealed classes (Java 17): controlled hierarchies" level="Advanced">
+
+```java
+sealed interface Payment permits Card, Upi, Wallet {}
+record Card(String last4) implements Payment {}
+record Upi(String vpa) implements Payment {}
+record Wallet(String id) implements Payment {}
+```
+
+The compiler knows every subtype, so a `switch` over `Payment` can be exhaustive without a `default`. Great for domain models where the set of variants is fixed (payment methods, order states).
+</Deep>
+
+## Interview questions
+
+<QA q="Why doesn't Java support multiple inheritance?">
+To avoid ambiguity (diamond problem) and complexity in constructor chaining and state layout. Java offers multiple inheritance of **type** via interfaces instead.
+</QA>
+<QA q="Can you override a static method? A private method?">
+No to both. Static methods are **hidden**, not overridden (resolved by declared type). Private methods are not visible to subclasses, so a same-named method in the child is a new method.
+</QA>
+<QA q="When would you choose inheritance over composition?">
+When there is a true, stable IS-A hierarchy and subclasses share behaviour and a common contract, for example `Vehicle -> Car/Bike` in a parking lot, or a template method skeleton. Otherwise composition.
+</QA>
+
+<Takeaways>
+- Inheritance = IS-A. Check with the IS-A test and LSP.
+- Parent constructors run first; `super(...)` is the first line.
+- Use `final` and `protected` deliberately to control extension.
+- Keep hierarchies shallow; prefer composition for reuse.
+</Takeaways>

@@ -1,0 +1,232 @@
+<Callout type="tldr">
+Strong candidates do not have better memories, they have a better **process**. For LLD: **Clarify, Entities, Relationships, Responsibilities, Patterns, Code, Extend.** For HLD: **Requirements, Estimates, API, Data model, High level design, Deep dives, Trade-offs.** Say each step out loud. Interviewers grade the process as much as the answer.
+</Callout>
+
+## Why you freeze in interviews
+
+When you hear "Design a parking lot", your brain tries to jump straight to the final code. There is no final code yet, because the problem is **deliberately vague**. The interviewer wants to see how you turn vagueness into a plan. A framework gives your brain a next step at every moment, so you never freeze.
+
+<Callout type="analogy">
+A doctor does not prescribe medicine the second you walk in. They ask questions (symptoms), examine (tests), diagnose, then treat. Jumping straight to "take this pill" is how juniors design: confident and wrong. Your framework is your diagnosis routine.
+</Callout>
+
+## Part 1: The LLD framework (7 steps)
+
+<Steps>
+<Step title="1. Clarify requirements (5 min)">
+Ask before you design. Split into **functional** (what it does) and **non-functional** (how well: concurrency, extensibility, scale of data). Write them as a numbered list and get the interviewer to agree. Ask: *Who are the actors? What are the core use cases? What is explicitly out of scope?*
+</Step>
+<Step title="2. Find the entities (nouns)">
+Read your requirements and underline the **nouns**: Vehicle, Spot, Floor, Ticket, Payment. Nouns become **classes, enums or records**. Throw away nouns that are just attributes (colour is a field, not a class).
+</Step>
+<Step title="3. Find the relationships">
+For each pair ask: **IS-A** (inheritance, `Car extends Vehicle`) or **HAS-A** (composition: a Floor owns Spots; aggregation: a Team uses Players that exist on their own)? Also write cardinality: one Floor has many Spots.
+</Step>
+<Step title="4. Assign responsibilities (verbs)">
+Underline the **verbs**: park, unpark, pay, calculate fee. Each verb becomes a method on the class that **owns the data it needs** (this is called Information Expert). If a class collects too many unrelated verbs, split it (SRP).
+</Step>
+<Step title="5. Spot the variation points and choose patterns">
+Ask: *What will change in the future?* Pricing rules change, so use **Strategy**. Vehicle types grow, so use a **Factory**. The machine behaves differently per state, so use **State**. Patterns are answers to "what varies", never decorations.
+</Step>
+<Step title="6. Code it, outside in">
+Start with enums and models, then interfaces, then services, then a `Demo` main that runs the main use case. Keep classes small. Handle errors with clear exceptions. Make shared state **thread-safe** if multiple users act at once.
+</Step>
+<Step title="7. Extend and test">
+Walk through 2 or 3 scenarios with the interviewer. Then ask yourself the extension questions they will ask: *add a new vehicle type? new pricing? two entry gates at once?* Show that the change touches one or two classes. That is what "extensible" means.
+</Step>
+</Steps>
+
+<Callout type="think" title="The questions to ask yourself, every single time">
+1. Who uses this system and what are the **top 3 actions** they perform?
+2. What are the **nouns**? Which are classes and which are just fields?
+3. Which objects **own** other objects, and which merely **reference** them?
+4. What is **most likely to change**? Hide it behind an interface.
+5. Which data is touched by **many threads** at once? Protect exactly that.
+6. Can I run the main flow from a `main` method in under 20 lines? If not, the API is too complicated.
+</Callout>
+
+### Worked example: "Design a parking lot" (LLD)
+
+Watch the framework turn a vague sentence into a design.
+
+**1. Clarify.** You ask and agree on:
+- Multiple floors, each with spots of type SMALL, MEDIUM, LARGE.
+- Vehicles: bike, car, truck. A bike fits any spot, a car fits medium or large, a truck needs large.
+- Entry issues a ticket, exit computes a fee and takes payment.
+- Fee rule should be swappable (hourly now, maybe weekend pricing later).
+- Multiple entry gates work at the same time, so two cars must never get the same spot.
+
+**2. Entities (nouns):** ParkingLot, Floor, Spot, Vehicle, Ticket, Payment, Gate. Enums: VehicleType, SpotType.
+
+**3. Relationships:** ParkingLot **has** Floors (composition: floors do not exist without the lot). Floor **has** Spots (composition). Car **is a** Vehicle. Ticket **references** a Vehicle and a Spot (association).
+
+**4. Responsibilities:** `Floor.findFreeSpot(type)`, `Spot.park(vehicle)`, `ParkingLot.park(vehicle) -> Ticket`, `ParkingLot.unpark(ticket) -> fee`, `PricingStrategy.fee(ticket, exitTime)`.
+
+**5. Variation points:** pricing varies (Strategy), spot selection varies (nearest first vs spread out, another Strategy), the lot is one per system (Singleton, or better, one instance injected).
+
+<ClassDiagram title="Parking lot, first draft"
+  classes={[
+    { name: 'ParkingLot', x: 20, y: 20, fields: ['- floors: List<Floor>', '- pricing: PricingStrategy'], methods: ['+ park(Vehicle): Ticket', '+ unpark(Ticket): Money'] },
+    { name: 'Floor', x: 300, y: 20, fields: ['- number: int', '- spots: List<Spot>'], methods: ['+ findFreeSpot(VehicleType)'] },
+    { name: 'Spot', x: 580, y: 20, fields: ['- id: String', '- type: SpotType', '- vehicle: Vehicle'], methods: ['+ park(Vehicle)', '+ free()'] },
+    { name: 'PricingStrategy', kind: 'interface', x: 20, y: 230, methods: ['+ fee(Ticket, Instant): Money'] },
+    { name: 'Ticket', x: 300, y: 230, fields: ['- vehicle: Vehicle', '- spot: Spot', '- entry: Instant'] },
+    { name: 'Vehicle', kind: 'abstract', x: 580, y: 230, fields: ['- plate: String'], methods: ['+ type(): VehicleType'] },
+  ]}
+  relations={[
+    { from: 'ParkingLot', to: 'Floor', type: 'composition', toCard: '1..*' },
+    { from: 'Floor', to: 'Spot', type: 'composition', toCard: '1..*' },
+    { from: 'ParkingLot', to: 'PricingStrategy', type: 'association' },
+    { from: 'Ticket', to: 'Spot', type: 'association' },
+    { from: 'Ticket', to: 'Vehicle', type: 'association' },
+  ]}
+/>
+
+**6. Code** is in the full [Parking Lot lesson](/m/lld/parking-lot). **7. Extend:** "Add EV charging spots?" New `SpotType.EV` and a rule in vehicle-to-spot mapping. "Weekend pricing?" New class `WeekendPricing implements PricingStrategy`, zero changes elsewhere. That answer is what gets you hired.
+
+<Callout type="interview">
+Narrate. Say things like *"I'll treat pricing as a strategy because the requirement said it may change"* and *"Two gates can call park at the same time, so spot assignment must be atomic. I'll lock per floor rather than the whole lot so gates do not block each other."* The interviewer cannot give you credit for thinking they cannot hear.
+</Callout>
+
+## Part 2: The HLD framework (7 steps, 45 minutes)
+
+<Steps>
+<Step title="1. Requirements (5 min)">
+**Functional:** the 3 to 5 core features only. **Non-functional:** scale (daily active users), latency target, availability vs consistency preference, durability, read vs write ratio. Explicitly say what you are **not** designing.
+</Step>
+<Step title="2. Back-of-the-envelope estimates (3 to 5 min)">
+QPS (average and peak), storage per year, bandwidth, and cache memory. Numbers tell you whether you need sharding, caching or a CDN. Do not over-polish; round aggressively.
+</Step>
+<Step title="3. API design (3 min)">
+List the key endpoints with request and response shapes: `POST /urls`, `GET /{code}`. This forces clarity on what the system does.
+</Step>
+<Step title="4. Data model (5 min)">
+Entities, key fields, access patterns, and from that, **which database**. "We look up by short code only, the data is simple key-value and huge: a key-value store or a sharded SQL table works."
+</Step>
+<Step title="5. High level architecture (10 min)">
+Draw the simplest thing that works end to end: client, load balancer, stateless services, database. Then add cache, queue, CDN, workers only when a requirement or a number demands them. Walk one request through the diagram.
+</Step>
+<Step title="6. Deep dives (15 min)">
+The interviewer picks, or you propose, 2 or 3 hard parts: ID generation, hot keys, consistency, failure handling, fan out. This is where seniority shows.
+</Step>
+<Step title="7. Trade-offs and wrap up (2 to 3 min)">
+Bottlenecks, single points of failure, what you would monitor, what you would do with more time. Every choice has a cost; name it.
+</Step>
+</Steps>
+
+<Flow title="Grow the design only when a number forces you to" height={330}
+  nodes={[
+    { id: 'c', label: 'Clients', kind: 'client', x: 80, y: 165 },
+    { id: 'cdn', label: 'CDN', kind: 'cdn', x: 250, y: 55, sub: 'step 4' },
+    { id: 'lb', label: 'LB', kind: 'lb', x: 250, y: 165, sub: 'step 2' },
+    { id: 'a', label: 'App x N', kind: 'server', x: 440, y: 165, sub: 'step 2' },
+    { id: 'r', label: 'Cache', kind: 'cache', x: 640, y: 55, sub: 'step 3' },
+    { id: 'd', label: 'DB', kind: 'db', x: 640, y: 165, sub: 'step 1' },
+    { id: 'q', label: 'Queue', kind: 'queue', x: 640, y: 275, sub: 'step 5' },
+    { id: 'w', label: 'Workers', kind: 'worker', x: 850, y: 275, sub: 'step 5' },
+    { id: 'rep', label: 'Replicas', kind: 'db', x: 850, y: 165, sub: 'step 6' },
+  ]}
+  edges={['c-cdn', 'c-lb', 'lb-a', 'a-r', 'a-d', 'a-q', 'q-w', 'd~rep:replication']}
+  scenarios={[{ name: 'Evolving the design', steps: [
+    'c>lb>a>d: Start simple: one app, one DB. Works for thousands of users.',
+    'c>lb>a: Too much traffic for one server? Make the app stateless and put N copies behind a load balancer.',
+    'a>r: Reads hammer the DB? Add a cache for hot data. Most reads now stop here.',
+    'c>cdn: Images and video are heavy? Serve static content from a CDN close to users.',
+    'a>q>w: Slow work (emails, thumbnails) blocks requests? Push it to a queue, process with workers.',
+    '@d,rep: DB still the bottleneck? Read replicas for reads, then sharding for writes.',
+  ] }]}
+/>
+
+<Callout type="think" title="HLD questions to ask yourself">
+1. Is this system **read heavy or write heavy**? (Read heavy: cache and replicas. Write heavy: sharding, queues, LSM-based stores.)
+2. What is the **hottest path**? Optimise that, keep the rest simple.
+3. Where can I accept **eventual consistency**, and where must data be correct right now (money, inventory)?
+4. What happens when **each box dies**? Is there a single point of failure?
+5. What needs to be **async**? Anything the user does not need to wait for.
+6. What grows without bound (data, connections, fan out) and how do I **partition** it?
+</Callout>
+
+### A sample opening for an HLD round
+
+> "Before drawing anything, let me confirm scope. For a URL shortener I'm hearing two core features: create a short link, and redirect. I'll assume 100 million new links per month and a 100 to 1 read to write ratio, so this is very read heavy and redirect latency matters most. Links should never collide and redirects should be highly available; a few seconds of delay before analytics update is fine. I'll leave custom domains and user accounts out unless you want them. Does that sound right?"
+
+In 30 seconds you showed: scope control, numbers, the read/write ratio insight, and the consistency trade-off. That is a strong start.
+
+## Part 3: Signals interviewers score
+
+| Signal | Junior answer | Senior answer |
+|---|---|---|
+| Requirements | Starts coding immediately | Asks, writes, confirms scope |
+| Design | One giant class | Small classes with clear ownership |
+| Patterns | Names patterns to impress | Uses a pattern because something varies |
+| Concurrency | Ignores it, or synchronizes everything | Protects exactly the shared state, explains granularity |
+| Trade-offs | "This is the best way" | "X gives us A but costs B; given our numbers I choose X" |
+| Failure | Assumes everything works | Asks what happens when each component fails |
+| Communication | Silent typing | Thinks out loud, checks in every few minutes |
+
+<Deep title="Time boxes for a 60 minute LLD machine coding round" level="Practical">
+
+- **0 to 5 min:** requirements and scope, written as comments at the top of your file.
+- **5 to 15 min:** entities, enums, relationships. Quick class diagram on paper or in comments.
+- **15 to 45 min:** code models, then services, then the main flow. Commit to one design; do not refactor everything halfway.
+- **45 to 55 min:** a `Demo` main that runs happy path plus one failure case. Add thread safety where needed.
+- **55 to 60 min:** walk through extensions verbally.
+
+If you are running out of time, a **working core** with clean structure beats a half-finished "complete" design. Say what you would add next.
+</Deep>
+
+<Deep title="Time boxes for a 45 minute HLD round" level="Practical">
+
+- **0 to 5:** functional and non-functional requirements.
+- **5 to 10:** estimates and API.
+- **10 to 15:** data model and database choice.
+- **15 to 25:** high level diagram, walk a request through it.
+- **25 to 40:** 2 or 3 deep dives (usually the interviewer steers here).
+- **40 to 45:** bottlenecks, failure modes, monitoring, trade-offs.
+</Deep>
+
+<Deep title="How to recognise which pattern a problem needs" level="Intermediate">
+
+| If you hear... | Think... |
+|---|---|
+| "different ways to calculate / sort / route" | Strategy |
+| "behaves differently depending on its current status" | State |
+| "notify / subscribe / when X happens, also do Y" | Observer |
+| "create objects without knowing the exact type" | Factory |
+| "object with many optional fields" | Builder |
+| "pass through several checks or handlers" | Chain of Responsibility |
+| "undo / redo / queue requests" | Command (+ Memento) |
+| "add features on top dynamically (toppings, filters)" | Decorator |
+| "make an old or third party API fit ours" | Adapter |
+| "tree of things where groups and items behave the same" | Composite |
+| "one simple entry to a complex subsystem" | Facade |
+| "exactly one shared instance" | Singleton (or a DI scoped bean) |
+</Deep>
+
+## Your daily practice loop
+
+1. Pick a problem. Set a timer.
+2. Write requirements as comments. Draw entities on paper.
+3. Code (LLD) or draw and talk (HLD) **out loud**, even alone. Record yourself once a week.
+4. Compare with the lesson. Note **one thing** you missed in a mistakes notebook.
+5. Re-do the same problem from scratch a week later. Spaced repetition beats new problems.
+
+<QA q="I know the patterns but go blank when given a new problem. Why?">
+Because you learnt patterns as **solutions** instead of learning the **problems** they solve. Use the table above: listen for the *shape* of the requirement ("varies", "depends on state", "notify"), then the pattern suggests itself. Also always start from nouns and verbs. Patterns come at step 5, never step 1.
+</QA>
+
+<QA q="What if the interviewer disagrees with my design?">
+Treat it as a hint, not an attack. Say *"Good point. The trade-off I was making was X, but if Y matters more, I'd change it to Z."* Then change it. Defending a bad choice costs more than the choice itself.
+</QA>
+
+<QA q="Should I write getters and setters for everything?">
+No. Write what the flow needs. Lombok-style boilerplate wastes interview minutes. Prefer behaviour methods (`spot.park(v)`) over setters (`spot.setVehicle(v)`), because behaviour methods can protect invariants.
+</QA>
+
+<Takeaways>
+- LLD: **Clarify, Entities, Relationships, Responsibilities, Patterns, Code, Extend.**
+- HLD: **Requirements, Estimates, API, Data model, Architecture, Deep dives, Trade-offs.**
+- Nouns become classes, verbs become methods on the class that owns the data.
+- Patterns answer "what will change?". Never start with a pattern.
+- Think out loud and name trade-offs. That is what gets graded.
+</Takeaways>

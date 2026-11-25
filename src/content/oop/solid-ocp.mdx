@@ -1,0 +1,71 @@
+<Callout type="tldr">
+**Open/Closed Principle:** software should be **open for extension, closed for modification**. When a new requirement arrives (a new discount type, payment mode, vehicle), you should be able to add it by **writing new code** (a new class) rather than editing tested, working code. Achieve it with interfaces and polymorphism.
+</Callout>
+
+<Callout type="analogy">
+A power strip is open for extension: plug in a new device without rewiring the house. Rewiring the wall every time you buy a new appliance is modification, risky and expensive.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Look for the **axis of change** in the requirements: "discounts may vary", "more payment methods later", "new notification channels". Put an interface on exactly that axis. A growing `if/else` or `switch` on a type or a string is the classic smell that OCP is being violated.
+</Callout>
+
+<JavaFile path="oop/ocp/Demo.java" />
+
+<Flow title="Adding STUDENT discount: what changes?" height={280}
+  nodes={[
+    { id: 'calc', label: 'DiscountCalculator', kind: 'service', x: 160, y: 140, sub: 'closed: unchanged' },
+    { id: 'i', label: 'DiscountPolicy', kind: 'cpu', x: 450, y: 140, sub: 'interface' },
+    { id: 'r', label: 'Regular', kind: 'service', x: 760, y: 40 },
+    { id: 'p', label: 'Premium', kind: 'service', x: 760, y: 110 },
+    { id: 'e', label: 'Employee', kind: 'service', x: 760, y: 180 },
+    { id: 's', label: 'Student', kind: 'worker', x: 760, y: 250, sub: 'NEW class' },
+  ]}
+  edges={['calc-i', 'i-r', 'i-p', 'i-e', 'i~s']}
+  scenarios={[{ name: 'Extension', steps: [
+    '@s: New requirement: students get 20% off, capped at 500. We write ONE new class.',
+    'calc>i: DiscountCalculator only talks to the interface, so it needs no edits.',
+    'i>s: The new policy is registered (injected) and is picked up automatically.',
+  ] }]}
+/>
+
+## Common OCP tools
+
+| Tool | When | Example |
+|---|---|---|
+| Strategy | Algorithm varies | `PricingStrategy`, `DiscountPolicy` |
+| Factory + registry | Creation varies | `Map<VehicleType, Supplier<Vehicle>>` |
+| Decorator | Add features on top | logging, caching, retries around a service |
+| Observer / events | New reactions to an event | add an `AnalyticsListener` to `OrderPlaced` |
+| Template Method | Steps vary, skeleton fixed | `DataImporter` with `parse()` hook |
+| Plugins via DI | Spring collects all beans of a type | `List<DiscountPolicy>` injected |
+
+<Callout type="tip" title="Spring trick">
+Declare each policy as a `@Component`, then inject `List<DiscountPolicy> policies` into the calculator. Adding a new policy class is literally the only change; Spring finds it.
+</Callout>
+
+<Callout type="warn" title="OCP is a judgement call">
+You cannot close code against every possible change. Close it against the changes the requirements **predict** or that have **already happened twice**. Pre-building extension points for imaginary changes violates [YAGNI](/m/oop/dry-kiss-yagni).
+</Callout>
+
+<Deep title="Rule of three for introducing an abstraction" level="Practical">
+
+First time: just write it. Second time a variation appears: notice the duplication. Third time: extract the interface. In an interview the requirement often states the variation upfront ("pricing may change"), which counts as the signal to abstract immediately.
+</Deep>
+
+## Interview questions
+
+<QA q="How does OCP relate to polymorphism?">
+Polymorphism is the mechanism. Callers depend on an abstraction; new behaviour arrives as a new implementation, so callers stay closed to modification.
+</QA>
+<QA q="Show OCP in a notification system.">
+`NotificationChannel` interface with `Email`, `Sms`, `Push` implementations; the dispatcher loops over channels for the user's preferences. Adding WhatsApp is one new class plus registration.
+</QA>
+
+<Takeaways>
+- Add new behaviour by adding code, not editing working code.
+- Growing if/else on a type is the smell; an interface is the cure.
+- Abstract along predicted axes of change only.
+</Takeaways>

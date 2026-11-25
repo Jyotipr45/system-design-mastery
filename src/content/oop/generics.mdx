@@ -1,0 +1,68 @@
+<Callout type="tldr">
+**Generics** let you write a class or method once and use it with many types, with the compiler checking the types for you. `Repository<Product, Long>` and `Repository<Customer, String>` share one implementation. Learn three ideas: **type parameters** (`<T>`), **bounded types** (`<T extends Comparable<T>>`), and **wildcards** with the PECS rule (`? extends` to read, `? super` to write).
+</Callout>
+
+<Callout type="analogy">
+A labelled storage box: "Box of Shoes". The box design is generic (works for anything), but once labelled, the system refuses to let you put a plate in it, and you never have to check what you take out.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+When you notice the **same logic repeated for different types** (a cache for users, a cache for products) ask: **"Does this logic care about the type, or just move it around?"** If it just stores, compares or moves values, make it generic. If it needs some ability of the type (comparing, having an id), add a **bound**: `<T extends Entity<ID>>`.
+</Callout>
+
+<JavaFile path="oop/generics/Demo.java" />
+
+## PECS: Producer Extends, Consumer Super
+
+<Cards>
+<Card title="? extends T: you READ from it" icon="📤">
+`sum(Collection<? extends Number>)` accepts `List<Integer>`, `List<Double>`. You can read `Number`s out, but cannot add (the compiler can't know which subtype the list really holds).
+</Card>
+<Card title="? super T: you WRITE into it" icon="📥">
+`fill(Collection<? super Integer>)` accepts `List<Integer>`, `List<Number>`, `List<Object>`. You can add `Integer`s, but reading gives you only `Object`.
+</Card>
+</Cards>
+
+The JDK uses it everywhere: `Collections.copy(List<? super T> dest, List<? extends T> src)`.
+
+## Generics in LLD
+
+- `Repository<T, ID>`, `Cache<K, V>`, `LRUCache<K, V>`, `EventBus<E extends Event>`.
+- `Handler<T>` for chain of responsibility over different request types.
+- `Result<T>` or `Either<L, R>` for operations that may fail without exceptions.
+- `Observer<E>` so a listener only receives events it understands.
+
+<Callout type="interview">
+In an LRU cache round, writing `class LRUCache<K, V>` instead of `LRUCache` with `int` keys is a small detail that signals you write reusable production code.
+</Callout>
+
+<Deep title="Type erasure: what actually happens at runtime" level="Advanced">
+
+Java generics are a compile-time feature. The compiler checks types, then **erases** them: `List<String>` and `List<Integer>` are both just `List` at runtime. Consequences:
+- You cannot do `new T()`, `T[]` creation, or `x instanceof List<String>`.
+- You cannot overload `f(List<String>)` and `f(List<Integer>)` (same erasure).
+- Workaround: pass a `Class<T>` token or a `Supplier<T>` when you need to create instances.
+</Deep>
+
+<Deep title="Invariance: why List<Integer> is not a List<Number>" level="Intermediate">
+
+If it were, you could do `List<Number> n = ints; n.add(3.14);` and put a Double into a list of Integers. So generic types are **invariant**. Wildcards (`? extends`, `? super`) are how you opt in to safe variance. Arrays, by contrast, are covariant and fail at runtime with `ArrayStoreException`, which is one reason to prefer lists.
+</Deep>
+
+## Interview questions
+
+<QA q="What is the difference between List<?>, List<Object> and raw List?">
+`List<?>` is a list of some unknown type: read-only as Object, type-safe. `List<Object>` is a list that holds any objects and accepts additions. Raw `List` turns off generic checks entirely (legacy, avoid).
+</QA>
+<QA q="Explain bounded type parameters with an example.">
+`<T extends Comparable<T>> T max(List<T> xs)` lets the method call `compareTo` on elements, and the compiler only allows lists of comparable types.
+</QA>
+
+<Takeaways>
+- Generics give reuse plus compile-time type safety.
+- Bounds (`extends`) unlock capabilities of the type.
+- PECS: extends to read, super to write.
+- Types are erased at runtime.
+</Takeaways>

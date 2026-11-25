@@ -1,0 +1,87 @@
+<Callout type="tldr">
+Objects relate to each other in three HAS-A ways, from weakest to strongest. **Association**: A knows about B (a patient has a family doctor). **Aggregation**: A contains B, but B lives independently and can be shared (a team has players). **Composition**: A owns B, B is created by A and dies with A (a house has rooms). Getting these right decides who creates objects, who deletes them, and how you draw the class diagram.
+</Callout>
+
+<Callout type="analogy">
+**Association:** you and your dentist. You know each other, nobody owns anybody. **Aggregation:** a playlist and songs. Delete the playlist, the songs still exist and can be in other playlists. **Composition:** a book and its pages. Destroy the book, the pages are gone; a page belongs to exactly one book.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+For every HAS-A pair, ask three questions:
+1. **Can the part exist without the whole?** No → composition. Yes → aggregation or association.
+2. **Can the part be shared by several wholes at once?** Yes → aggregation.
+3. **Who creates the part?** If the whole creates it internally, that is a strong sign of composition.
+</Callout>
+
+| | Association | Aggregation | Composition |
+|---|---|---|---|
+| Meaning | uses / knows | has, shared | owns, exclusive |
+| Lifecycle | independent | independent | part dies with whole |
+| Created by | anyone | outside, passed in | the whole itself |
+| UML | plain line or arrow | hollow diamond ◇ at the whole | filled diamond ◆ at the whole |
+| Example | Doctor ↔ Patient | Team ◇— Player | House ◆— Room |
+
+<JavaFile path="oop/relationships/Demo.java" />
+
+<ClassDiagram title="Three strengths of HAS-A"
+  classes={[
+    { name: 'House', x: 20, y: 20, fields: ['- rooms: List<Room>'] },
+    { name: 'Room', x: 320, y: 20, fields: ['- name: String'] },
+    { name: 'Team', x: 20, y: 160, fields: ['- players: List<Player>'], methods: ['+ add(Player)'] },
+    { name: 'Player', x: 320, y: 160, fields: ['- name: String'] },
+    { name: 'Patient', x: 20, y: 310, fields: ['- familyDoctor: Doctor'] },
+    { name: 'Doctor', x: 320, y: 310, methods: ['+ treat(Patient)'] },
+  ]}
+  relations={[
+    { from: 'House', to: 'Room', type: 'composition', label: 'owns', toCard: '1..*' },
+    { from: 'Team', to: 'Player', type: 'aggregation', label: 'has', toCard: '*' },
+    { from: 'Patient', to: 'Doctor', type: 'association', label: 'knows', toCard: '0..1' },
+  ]}
+/>
+
+## Spotting them in LLD problems
+
+| Problem | Relationship | Why |
+|---|---|---|
+| ParkingLot → Floor → Spot | Composition | Spots do not exist outside their floor |
+| Ticket → Vehicle | Association | The vehicle exists before and after the ticket |
+| Library → Book | Aggregation | Books can be moved to another branch |
+| Order → OrderLine | Composition | Lines are meaningless without the order |
+| Show → Movie | Association / aggregation | The same movie plays in many shows |
+| ChessBoard → Square | Composition | Board creates its 64 squares |
+
+<Callout type="tip">
+Cardinality matters as much as the type. Always write it: `1`, `0..1`, `*`, `1..*`. "A Show has many Seats, a Seat belongs to exactly one Screen" tells the interviewer you understand the data model.
+</Callout>
+
+<Deep title="Dependency: the weakest link of all" level="Intermediate">
+
+A **dependency** is when a class merely uses another temporarily, as a method parameter or local variable (`doctor.treat(patient)`), without storing it. UML draws it as a dashed arrow. Reducing unnecessary dependencies is how you lower coupling.
+</Deep>
+
+<Deep title="How these map to JPA / databases" level="Practical">
+
+- **Composition** maps naturally to `@OneToMany(cascade = ALL, orphanRemoval = true)`: delete the order, lines are deleted.
+- **Aggregation** maps to a relation without cascade delete, often `@ManyToMany` (players in teams) via a join table.
+- **Association** is usually a foreign key reference (`patient.doctor_id`) with no cascade.
+
+So your UML decision becomes a concrete schema and cascade decision.
+</Deep>
+
+## Interview questions
+
+<QA q="Composition vs aggregation in one line?">
+Composition: the part's lifecycle is bound to the whole and it is not shared. Aggregation: the part is shared and lives independently.
+</QA>
+<QA q="Is a Car-Engine relationship composition or aggregation?">
+It depends on the domain, and saying so is the right answer. In a car-sales app, the engine is part of the car (composition). In a garage app where engines are swapped between cars and tracked separately, aggregation.
+</QA>
+
+<Takeaways>
+- Association < Aggregation < Composition in strength.
+- Ask: can it live alone? can it be shared? who creates it?
+- Filled diamond = composition, hollow = aggregation, always at the whole's end.
+- Always state cardinality.
+</Takeaways>

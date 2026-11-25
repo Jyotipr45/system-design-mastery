@@ -1,0 +1,76 @@
+<Callout type="tldr">
+**Overloading**: same method name, **different parameters**, in the same class. Chosen by the **compiler**. **Overriding**: same method signature in a **subclass**, replacing the parent's behaviour. Chosen at **runtime** by the actual object type. Overloading is convenience; overriding is polymorphism.
+</Callout>
+
+<Callout type="analogy">
+**Overloading:** a coffee machine with one "Brew" button that behaves differently depending on what you insert: a pod, ground coffee, or tea. **Overriding:** a franchise recipe. Head office defines "make burger"; the Mumbai branch overrides it with its local version. Customers order the same item, the branch decides.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Is the difference in the INPUT, or in WHO is doing the work?"** Different inputs, same job → overload (`add(int,int)`, `add(double,double)`). Different subclasses doing the same job differently → override.
+</Callout>
+
+<JavaFile path="oop/overloading/Demo.java" />
+
+## Comparison
+
+| | Overloading | Overriding |
+|---|---|---|
+| Where | Same class (or inherited) | Subclass |
+| Signature | Must differ in parameter list | Must be the same |
+| Return type | Can be anything (but not the only difference) | Same or covariant subtype |
+| Access | Any | Same or less restrictive |
+| Exceptions | Any | Same, narrower, or no checked exceptions |
+| `static` | Can be overloaded | Cannot be overridden (only hidden) |
+| Binding | Compile time (static) | Runtime (dynamic) |
+| Annotation | none | `@Override` (always use it) |
+
+## Traps that interviews love
+
+<Steps>
+<Step title="Overload resolution uses the DECLARED type">
+`Object o = "hello"; call(o);` calls `call(Object)`, not `call(String)`. The compiler only sees `Object`.
+</Step>
+<Step title="Widening beats boxing beats varargs">
+`box(5)` with `box(long)` and `box(Integer)` available picks `box(long)`. Order: exact match, widening, boxing, varargs.
+</Step>
+<Step title="Static methods are hidden, not overridden">
+`Parent p = new Child(); p.util();` calls `Parent.util()`. Call static methods via the class name to avoid confusion.
+</Step>
+<Step title="Return type alone does not overload">
+`int f()` and `long f()` in the same class is a compile error.
+</Step>
+<Step title="Overloading with null">
+`call(null)` with `call(Object)` and `call(String)` picks the **most specific**, `String`. With `call(String)` and `call(Integer)` it is ambiguous and does not compile.
+</Step>
+</Steps>
+
+<Deep title="equals(Object) vs equals(MyType): the classic overloading bug" level="Intermediate">
+
+```java
+// title: BAD this OVERLOADS equals, it does not override it
+public boolean equals(Point p) { return x == p.x && y == p.y; }
+```
+`HashSet.contains` calls `equals(Object)`, so your method is never used. Always write `equals(Object o)` and add `@Override`, which would have turned this bug into a compile error.
+</Deep>
+
+## Interview questions
+
+<QA q="Can we override a private or final method?">
+No. Private methods are not visible to subclasses; final methods explicitly forbid overriding.
+</QA>
+<QA q="Can a constructor be overridden?">
+No, constructors are not inherited. They can be overloaded.
+</QA>
+<QA q="Can main() be overloaded?">
+Yes, but the JVM only calls `public static void main(String[])` as the entry point.
+</QA>
+
+<Takeaways>
+- Overloading: different parameters, compile time.
+- Overriding: same signature, runtime, the foundation of polymorphism.
+- Overload choice follows the declared type; override choice follows the actual object.
+- Always use `@Override`.
+</Takeaways>

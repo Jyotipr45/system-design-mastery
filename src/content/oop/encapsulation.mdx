@@ -1,0 +1,85 @@
+<Callout type="tldr">
+Encapsulation means **keeping an object's data private and letting the outside world change it only through methods that enforce the rules**. It is not "add getters and setters". It is "make it impossible to put the object into a wrong state".
+</Callout>
+
+<Callout type="analogy">
+An ATM is encapsulated. You cannot open it and grab notes; you go through the keypad, which checks your PIN and balance. A bank vault with an open door and a sign saying "please only take your own money" is a public field.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+For every class ask: **"What must always be true about this object?"** (its *invariants*). A cart has at most 10 items. A balance never goes negative. A booking's end date is after its start date. Then make every field `private` and ensure **every** method that changes state keeps those invariants true. If the outside can break an invariant, encapsulation has failed.
+</Callout>
+
+## Access modifiers
+
+| Modifier | Same class | Same package | Subclass | Everywhere | Use for |
+|---|---|---|---|---|---|
+| `private` | yes | no | no | no | **Default for fields** |
+| (package-private) | yes | yes | no* | no | Helpers shared inside a module |
+| `protected` | yes | yes | yes | no | Extension points for subclasses |
+| `public` | yes | yes | yes | yes | Your intentional API |
+
+*A subclass in the same package can see it, one in another package cannot.
+
+## Bad vs good
+
+<JavaFile path="oop/encapsulation/Demo.java" />
+
+Notice three techniques in the good `ShoppingCart`:
+
+1. **Private state, behaviour methods.** You call `add(sku, qty, price)`, not `getItems().add(...)`.
+2. **Derived values are computed, not stored.** `totalPaise()` is calculated from items, so total and items can never disagree.
+3. **Read-only views.** `items()` returns `Collections.unmodifiableList`, so callers can look but not modify.
+
+<Compare>
+<Side type="bad" title="Getter/setter for everything">
+
+`setTotal(double)`, `setItems(List)`, `getItems()` returning the real list. The class is just a bag of public data with extra typing. Rules live in every caller, so they get duplicated and forgotten.
+</Side>
+<Side type="good" title="Tell, don't ask">
+
+Callers **tell** the object what to do (`cart.add(...)`, `account.withdraw(...)`), and the object decides how, enforcing its own rules. Logic lives next to the data it protects.
+</Side>
+</Compare>
+
+<Callout type="interview">
+If an interviewer sees `spot.setVehicle(v); spot.setFree(false);` in your parking lot, that is two calls that must stay in sync. Write `spot.park(v)` instead, which does both atomically and throws if the spot is taken. This one habit makes LLD code look senior.
+</Callout>
+
+<Deep title="Encapsulation and thread safety" level="Intermediate">
+
+When state is private, **all** modifications go through your methods, so you have exactly one place to add synchronization. With public fields, any thread anywhere can change them and there is nothing to lock. Encapsulation is a prerequisite for thread safety.
+</Deep>
+
+<Deep title="Returning collections safely" level="Intermediate">
+
+- `Collections.unmodifiableList(list)`: a read-only **view**. Cheap, but callers see later changes.
+- `List.copyOf(list)`: an immutable **copy**. Callers get a snapshot.
+- Returning the internal `ArrayList` directly is a leak: callers can `clear()` it.
+
+Pick view vs copy based on whether callers should see live updates. For value objects and records, copy.
+</Deep>
+
+<Deep title="Is Lombok @Data bad?" level="Practical">
+
+`@Data` generates public setters for every field, which defeats encapsulation for domain objects. It is fine for DTOs (data carriers at API boundaries). For domain entities prefer `@Getter` plus explicit behaviour methods, or Java records for immutable values.
+</Deep>
+
+## Interview questions
+
+<QA q="Encapsulation vs abstraction?">
+Encapsulation **hides data** and protects invariants (how the object keeps itself valid). Abstraction **hides complexity** behind a simple contract (what the object does, not how). A `PaymentGateway` interface is abstraction; its private retry counters are encapsulation.
+</QA>
+<QA q="Do getters break encapsulation?">
+Not by themselves. Getters that expose mutable internals (the real list, a mutable Date) do. Getters for immutable values are fine. Setters for fields that have rules usually are a problem.
+</QA>
+
+<Takeaways>
+- Fields private by default. Expose behaviour, not data.
+- Identify invariants and enforce them in constructors and methods.
+- Compute derived values instead of storing them.
+- Return read-only views or copies of collections.
+- Encapsulation gives you a single place to add locking later.
+</Takeaways>

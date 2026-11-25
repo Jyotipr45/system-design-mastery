@@ -1,0 +1,91 @@
+<Callout type="tldr">
+**Dependency Inversion Principle:** high level policy (your business logic) should not depend on low level details (MySQL, Twilio, Kafka). **Both should depend on abstractions**, and the abstraction should be defined by the high level side. In practice: services depend on interfaces, and concrete implementations are **injected**, usually through the constructor. Spring's whole IoC container exists to do this for you.
+</Callout>
+
+<Callout type="analogy">
+A lamp does not have a power plant wired into it. It depends on a standard socket (the abstraction). Coal, solar or a battery inverter can all supply that socket. The lamp is "inverted": it defines what it needs, the providers adapt to it.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Look at the `new` keyword inside your services. Every `new MySqlDatabase()` or `new TwilioClient()` inside business logic is a **hard-wired dependency**: untestable and unswappable. Ask: **"What does my service need, expressed in its own language?"** (`UserRepository.save(user)`, not `jdbc.execute(sql)`). Make that an interface, accept it in the constructor, and create concrete objects in one place (the composition root or Spring config).
+</Callout>
+
+<JavaFile path="oop/dip/Demo.java" />
+
+<Flow title="Direction of dependencies" height={300}
+  nodes={[
+    { id: 'svc', label: 'UserService', kind: 'service', x: 170, y: 90, sub: 'high level policy' },
+    { id: 'repo', label: 'UserRepository', kind: 'cpu', x: 500, y: 90, sub: 'interface (owned by policy)' },
+    { id: 'mem', label: 'InMemoryRepo', kind: 'db', x: 330, y: 230, sub: 'detail' },
+    { id: 'jpa', label: 'JpaRepo', kind: 'db', x: 670, y: 230, sub: 'detail' },
+    { id: 'bad', label: 'MySqlDatabase', kind: 'db', x: 860, y: 90, sub: 'BAD direct link' },
+  ]}
+  edges={['svc-repo:depends on', 'mem-repo:implements', 'jpa-repo:implements', 'svc~bad:avoid']}
+  scenarios={[{ name: 'Inversion', steps: [
+    'svc>bad: Without DIP: the service points straight at MySQL. Changing DB or testing means editing the service.',
+    'svc>repo: With DIP: the service points at an interface it defines in its own terms.',
+    'mem>repo: Details point UP at the abstraction. The arrow direction is inverted.',
+    'jpa>repo: Swap implementations (tests, prod, new DB) without touching UserService.',
+  ] }]}
+/>
+
+## DIP vs DI vs IoC
+
+| Term | What it is |
+|---|---|
+| **DIP** (principle) | Depend on abstractions; abstractions owned by high level modules |
+| **DI** (technique) | Pass dependencies in (constructor, setter, method) instead of creating them |
+| **IoC** (broader idea) | A framework controls object creation and the flow, calling your code |
+| **IoC container** | Spring's `ApplicationContext`, which builds the object graph and injects beans |
+
+<Callout type="tip" title="Prefer constructor injection">
+Constructor injection makes dependencies explicit, allows `final` fields, makes objects valid immediately and trivial to test with fakes. Field injection (`@Autowired` on a private field) hides dependencies and needs reflection to test. Spring recommends constructor injection, and with a single constructor no `@Autowired` is needed.
+</Callout>
+
+```java
+// title: Spring version
+@Service
+public class UserService {
+    private final UserRepository repo;          // interface
+    private final IdGenerator ids;
+    public UserService(UserRepository repo, IdGenerator ids) {   // Spring injects beans
+        this.repo = repo; this.ids = ids;
+    }
+}
+```
+
+<Deep title="Where should the interface live?" level="Advanced">
+
+The point of "inversion" is ownership: the interface belongs to the **domain/service** package, and the infrastructure package (JPA, HTTP clients) depends on it. This is the core of Hexagonal (Ports and Adapters) and Clean Architecture: domain in the centre with *ports* (interfaces), infrastructure on the outside with *adapters*. Dependencies always point inward.
+</Deep>
+
+<Deep title="Testing benefit, concretely" level="Practical">
+
+```java
+class FakeRepo implements UserRepository { /* HashMap based */ }
+@Test void rejectsDuplicateEmail() {
+    var svc = new UserService(new FakeRepo(), () -> "U1");
+    svc.register("a@b.com");
+    assertThrows(IllegalStateException.class, () -> svc.register("a@b.com"));
+}
+```
+No database, no Spring context, runs in milliseconds.
+</Deep>
+
+## Interview questions
+
+<QA q="What is the difference between DIP and dependency injection?">
+DIP is the design principle (depend on abstractions owned by policy). DI is one technique to satisfy it (supply dependencies from outside). You can do DI without DIP (injecting concrete classes), and that gives you only half the benefit.
+</QA>
+<QA q="Constructor vs setter vs field injection?">
+Constructor for required dependencies (immutable, explicit, testable). Setter for optional ones or to break rare cycles. Field injection is convenient but hides dependencies and complicates testing.
+</QA>
+
+<Takeaways>
+- High level logic depends on interfaces it defines.
+- Details implement those interfaces; arrows point inward.
+- Use constructor injection; wire concrete classes in one place.
+- DIP makes testing and swapping implementations trivial.
+</Takeaways>

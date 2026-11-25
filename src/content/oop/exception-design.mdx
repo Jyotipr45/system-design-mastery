@@ -1,0 +1,72 @@
+<Callout type="tldr">
+Good exception design means: **fail fast** with precise, domain-meaningful exceptions; use **unchecked** exceptions for programming errors and business rule violations, **checked** exceptions only when the caller can realistically recover; **translate** low level exceptions at boundaries (keep the cause); and **catch only where you can do something useful**. Never swallow exceptions.
+</Callout>
+
+<Callout type="analogy">
+A hospital triage: the nurse at reception doesn't perform surgery, she routes the problem to someone who can handle it, with a clear note of what happened. Exceptions should travel to the layer that can actually handle them, carrying a clear message and the original cause.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+For every error ask: **"Who can fix this?"**
+- The **caller's code** (null argument, invalid state) → unchecked: `IllegalArgumentException`, `IllegalStateException`, or a domain exception.
+- The **user** (seat taken, insufficient funds) → a domain exception the API layer maps to a 4xx response.
+- **Nobody right now, maybe later** (timeout, network) → retry with backoff, then translate to a domain failure.
+</Callout>
+
+<JavaFile path="oop/exceptions/Demo.java" />
+
+## Checked vs unchecked
+
+| | Checked (`extends Exception`) | Unchecked (`extends RuntimeException`) |
+|---|---|---|
+| Compiler forces handling | Yes (`throws` or `catch`) | No |
+| Use for | Recoverable, expected external failures | Bugs, violated preconditions, business rule failures |
+| Examples | `IOException`, `SQLException` | `IllegalArgumentException`, `SeatUnavailableException` |
+| Modern practice | Used sparingly; wrap at boundaries | Default choice in Spring apps |
+
+## A domain exception hierarchy
+
+```text
+BookingException (code, message)
+ ├── SeatUnavailableException      -> HTTP 409
+ ├── PaymentFailedException        -> HTTP 402 / 502
+ └── BookingNotFoundException      -> HTTP 404
+```
+
+Callers can catch the base type for generic handling or a specific subtype for special cases. In Spring, a `@RestControllerAdvice` maps each type to a status code and an error body in one place.
+
+<Callout type="warn" title="Anti-patterns">
+- `catch (Exception e) {}`: swallowing. The bug disappears and resurfaces as corrupted data.
+- `catch (Exception e) { throw new RuntimeException(e.getMessage()); }`: loses the stack trace. Pass `e` as the cause.
+- Exceptions for normal control flow (using exceptions to exit a loop).
+- Logging **and** rethrowing at every layer: the same error appears 5 times in the logs. Log once, where it is handled.
+- Returning `null` for errors: forces null checks everywhere. Throw, or return `Optional`.
+</Callout>
+
+<Deep title="Exceptions vs Result types" level="Advanced">
+
+For expected failures in hot paths (validation of many items, parsing), some teams return a `Result<T, Error>` instead of throwing, making failure explicit in the type and avoiding stack trace cost. In Java, exceptions remain idiomatic for most business errors; use `Optional` for "not found" lookups and exceptions for broken rules.
+</Deep>
+
+<Deep title="Exceptions and transactions in Spring" level="Practical">
+
+By default, `@Transactional` rolls back on **unchecked** exceptions and **not** on checked ones. If you throw a checked exception from a transactional method and expect rollback, add `rollbackFor = Exception.class`. This surprises many developers in production.
+</Deep>
+
+## Interview questions
+
+<QA q="When would you create a custom exception?">
+When callers need to distinguish this failure (to map it to an HTTP status, retry it, or show a message) or when it carries domain data (an error code, the seat id). Otherwise use standard JDK exceptions.
+</QA>
+<QA q="What is exception chaining?">
+Wrapping a low level exception as the cause of a higher level one: `throw new PaymentFailedException("timeout", e)`. The root cause stays in the stack trace while the API stays domain-focused.
+</QA>
+
+<Takeaways>
+- Fail fast with precise exceptions.
+- Unchecked by default; checked only for recoverable external failures.
+- Translate at boundaries and keep the cause.
+- Catch where you can handle; log once; never swallow.
+</Takeaways>

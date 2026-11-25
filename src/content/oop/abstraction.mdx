@@ -1,0 +1,90 @@
+<Callout type="tldr">
+Abstraction means exposing **what** something does through a simple contract and hiding **how** it does it. In Java, abstraction is usually an `interface` (or an abstract class). Callers depend on the contract, so implementations can change without breaking them.
+</Callout>
+
+<Callout type="analogy">
+You drive a car with a steering wheel, pedals and a gear lever. You do not need to know about fuel injection or the ABS controller. Petrol, diesel and electric cars all offer the same "driving abstraction", so a driver can switch cars without relearning.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"What does the caller actually need to know?"** Usually it is a verb and its inputs and outputs: `send(to, message)`, `charge(amount)`, `fee(ticket)`. Everything else (protocols, retries, SQL) is an implementation detail. Name the abstraction after the **role** (`Notifier`, `PaymentGateway`), not the technology (`TwilioHelper`).
+</Callout>
+
+<JavaFile path="oop/abstraction/Demo.java" />
+
+`OrderService` knows nothing about SMTP or SMS gateways. Adding WhatsApp tomorrow means writing a new `WhatsAppNotifier implements Notifier` and passing it in. `OrderService` does not change.
+
+<ClassDiagram title="Abstraction through an interface"
+  classes={[
+    { name: 'OrderService', x: 20, y: 60, fields: ['- notifiers: List<Notifier>'], methods: ['+ placeOrder(customer, item)'] },
+    { name: 'Notifier', kind: 'interface', x: 330, y: 70, methods: ['+ send(to, message)'] },
+    { name: 'EmailNotifier', x: 220, y: 230, methods: ['+ send(to, message)', '- connect()', '- authenticate()'] },
+    { name: 'SmsNotifier', x: 470, y: 230, methods: ['+ send(to, message)'] },
+  ]}
+  relations={[
+    { from: 'OrderService', to: 'Notifier', type: 'association', toCard: '*' },
+    { from: 'EmailNotifier', to: 'Notifier', type: 'implements' },
+    { from: 'SmsNotifier', to: 'Notifier', type: 'implements' },
+  ]}
+/>
+
+## Levels of abstraction
+
+Good code reads like a story at **one level of abstraction per method**:
+
+```java
+// title: GOOD one level of abstraction
+void checkout(Cart cart) {
+    validate(cart);
+    Payment p = charge(cart);
+    reserveStock(cart);
+    sendConfirmation(cart, p);
+}
+```
+
+```java
+// title: BAD mixed levels
+void checkout(Cart cart) {
+    if (cart.items().isEmpty()) throw new IllegalStateException();
+    HttpURLConnection c = (HttpURLConnection) new URL(gatewayUrl).openConnection();
+    c.setRequestMethod("POST"); // ... 40 lines of HTTP ...
+    sendConfirmation(cart);
+}
+```
+
+<Callout type="warn" title="Leaky abstractions">
+An abstraction leaks when callers must know implementation details to use it correctly, for example `Notifier.send()` throwing `SQLException`, or a `Cache` interface with a method `getRedisConnection()`. Translate low level errors into domain errors and keep technology names out of your interfaces.
+</Callout>
+
+<Deep title="Abstraction vs encapsulation vs information hiding" level="Intermediate">
+
+- **Abstraction** is a design activity: choosing the right concepts and contracts.
+- **Encapsulation** is a language mechanism: bundling data with methods and restricting access.
+- **Information hiding** (Parnas, 1972) is the principle behind both: hide design decisions that are likely to change behind a stable interface.
+
+In interviews, saying "I'm hiding the decision that is most likely to change behind an interface" is a strong, principled answer.
+</Deep>
+
+<Deep title="Do not abstract too early" level="Practical">
+
+An interface with exactly one implementation that will never have another is ceremony. Abstract when there is **variation now** (two payment providers), **likely variation** (stated in requirements), or a **testing seam** (you want to fake the database). Otherwise a concrete class is fine. See [YAGNI](/m/oop/dry-kiss-yagni).
+</Deep>
+
+## Interview questions
+
+<QA q="How do you achieve abstraction in Java?">
+With interfaces and abstract classes, plus access modifiers to hide internals. Interfaces define pure contracts; abstract classes can add shared state and partial implementations.
+</QA>
+<QA q="Give a real example of abstraction from Spring.">
+`JpaRepository` (you call `save` and `findById` without writing SQL), `RestTemplate` / `WebClient` over raw HTTP, `PlatformTransactionManager` over different transaction APIs, and `@Cacheable` hiding the cache provider.
+</QA>
+
+<Takeaways>
+- Abstraction exposes what, hides how.
+- Name abstractions after roles, not technologies.
+- Keep one level of abstraction per method.
+- Watch for leaks: technology types and exceptions in the contract.
+- Abstract where things vary or need testing seams, not everywhere.
+</Takeaways>

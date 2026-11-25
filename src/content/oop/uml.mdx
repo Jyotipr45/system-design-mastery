@@ -1,0 +1,108 @@
+<Callout type="tldr">
+UML gives you a shared visual language. In interviews you need two diagrams: the **class diagram** (classes, fields, methods and the relationships between them) and the **sequence diagram** (which object calls which, in what order, for one use case). Learn the 6 relationship arrows and you can draw any LLD on a whiteboard in minutes.
+</Callout>
+
+<Callout type="analogy">
+A class diagram is a building's floor plan: rooms and how they connect. A sequence diagram is a video of one person walking through the building to complete an errand.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Draw the class diagram **after** you have listed entities and relationships (steps 2 and 3 of the [framework](/m/start/thinking-framework)). Draw a sequence diagram for the **one or two most important flows** (park a car, book a seat) to check that responsibilities make sense. If one object appears in every arrow, it is doing too much.
+</Callout>
+
+## Class diagram notation
+
+| Symbol | Meaning |
+|---|---|
+| `+` / `-` / `#` / `~` | public / private / protected / package |
+| *italic name* or «abstract» | abstract class |
+| «interface» | interface |
+| underline | static member |
+| `name: Type` | field with type |
+| `method(arg: Type): Return` | method signature |
+
+## The six relationships
+
+<ClassDiagram title="Every UML relationship on one diagram"
+  classes={[
+    { name: 'Vehicle', kind: 'abstract', x: 20, y: 10, fields: ['- plate: String'] },
+    { name: 'Car', x: 20, y: 170 },
+    { name: 'Parkable', kind: 'interface', x: 280, y: 10, methods: ['+ size(): SpotType'] },
+    { name: 'ParkingLot', x: 530, y: 10, fields: ['- floors: List<Floor>'] },
+    { name: 'Floor', x: 530, y: 170, fields: ['- spots: List<Spot>'] },
+    { name: 'Ticket', x: 280, y: 300, fields: ['- vehicle: Vehicle'] },
+    { name: 'Attendant', x: 530, y: 320, methods: ['+ help(ParkingLot)'] },
+    { name: 'FeeCalculator', x: 20, y: 330, methods: ['+ fee(Ticket)'] },
+  ]}
+  relations={[
+    { from: 'Car', to: 'Vehicle', type: 'inherits', label: 'extends' },
+    { from: 'Car', to: 'Parkable', type: 'implements', label: 'implements' },
+    { from: 'ParkingLot', to: 'Floor', type: 'composition', label: 'owns', toCard: '1..*' },
+    { from: 'Ticket', to: 'Vehicle', type: 'association', label: 'refers to' },
+    { from: 'Attendant', to: 'ParkingLot', type: 'aggregation', label: 'works at' },
+    { from: 'FeeCalculator', to: 'Ticket', type: 'dependency', label: 'uses' },
+  ]}
+/>
+
+| Relationship | Line | End | Read as | Java |
+|---|---|---|---|---|
+| Inheritance | solid | hollow triangle at parent | is a | `extends` |
+| Realisation | dashed | hollow triangle at interface | implements | `implements` |
+| Composition | solid | filled diamond at owner | owns, part dies with whole | field, created inside |
+| Aggregation | solid | hollow diamond at container | has, shared | field, passed in |
+| Association | solid | arrow (optional) | knows about | field reference |
+| Dependency | dashed | open arrow | uses temporarily | parameter or local variable |
+
+## Sequence diagram notation
+
+- **Participants** across the top, each with a dashed **lifeline** going down.
+- **Solid arrow**: a call (synchronous message). **Dashed arrow**: a return.
+- Time flows **downward**.
+- Boxes for `alt` (if/else), `loop`, `opt` frames when needed.
+
+<Sequence title="Park a car"
+  participants={['Gate', 'ParkingLot', 'Floor', 'Spot', 'TicketRepo']}
+  messages={[
+    'Gate>ParkingLot: park(car)',
+    'ParkingLot>Floor: findFreeSpot(MEDIUM) | loop floors until one has space',
+    'Floor>Spot: tryOccupy(car) | atomic, so two gates cannot take the same spot',
+    'Spot-->Floor: true',
+    'Floor-->ParkingLot: spot F1-07',
+    'ParkingLot>TicketRepo: save(ticket)',
+    'TicketRepo-->ParkingLot: ok',
+    'ParkingLot-->Gate: Ticket T-101',
+  ]}
+/>
+
+<Callout type="tip" title="Whiteboard speed tips">
+- Draw boxes with just the **name** first, then the relationships, then add 2 or 3 key fields and methods. Nobody wants every getter.
+- Put interfaces at the top, implementations below.
+- Write cardinality on composition lines (`1..*`).
+- Use a sequence diagram to *test* your class diagram: every arrow must be a method that exists.
+</Callout>
+
+<Deep title="Other UML diagrams you may meet" level="Intermediate">
+
+- **State diagram:** states and transitions of one object (vending machine, order lifecycle). See the [State pattern](/m/patterns/state).
+- **Activity diagram:** a flowchart of a process with decisions and parallel branches.
+- **Use case diagram:** actors and the use cases they perform. Handy during requirement gathering.
+- **Component / deployment diagrams:** closer to HLD (services, nodes).
+</Deep>
+
+## Interview questions
+
+<QA q="How do you show composition vs aggregation in UML?">
+Composition: filled diamond at the owner end. Aggregation: hollow diamond at the container end. Both are solid lines.
+</QA>
+<QA q="Do I need perfect UML in interviews?">
+No. Interviewers want clear boxes, correct relationship types and cardinality. Consistency matters more than strict notation.
+</QA>
+
+<Takeaways>
+- Class diagram for structure, sequence diagram for one flow over time.
+- Six relationships: extends, implements, composition, aggregation, association, dependency.
+- Draw names and relationships first, details second.
+- Use sequence diagrams to validate responsibilities.
+</Takeaways>

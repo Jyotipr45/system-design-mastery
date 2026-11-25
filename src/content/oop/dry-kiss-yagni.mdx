@@ -1,0 +1,79 @@
+<Callout type="tldr">
+Three everyday principles. **DRY (Don't Repeat Yourself):** every piece of *knowledge* should have one single home. **KISS (Keep It Simple):** prefer the simplest solution that works and that others can read. **YAGNI (You Aren't Gonna Need It):** don't build features or abstractions until a real requirement needs them. Together they stop both copy-paste chaos and over-engineering.
+</Callout>
+
+<Callout type="analogy">
+**DRY:** your phone contacts. Store a friend's number once; every app reads it from there. If WhatsApp, Phone and Email each had their own copy, updating one number would mean three edits and one forgotten stale copy. **KISS:** a light switch, not a voice-activated AI lighting orchestrator. **YAGNI:** don't buy a 7 seat car "in case" you have 5 kids someday.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+- **DRY:** when you copy-paste, ask *"If this rule changes, how many places must I edit?"* More than one → extract it. But ask too: *"Is this the same knowledge, or just similar-looking code?"* Two things that look alike but change for different reasons are **not** duplication.
+- **KISS:** ask *"Could a new teammate understand this in 2 minutes?"*
+- **YAGNI:** ask *"Which requirement needs this today?"* If none, delete it or don't write it.
+</Callout>
+
+<JavaFile path="oop/principles/Demo.java" />
+
+## DRY in depth
+
+DRY is about **knowledge, not text**. The email rule (what makes an email valid) is knowledge; it lives in `Email.of(...)`. Now every place that needs an email gets the same rule, and fixing it once fixes it everywhere.
+
+Common DRY tools:
+- Extract a method or a **value object** (`Email`, `Money`, `PhoneNumber`) for repeated validation.
+- Constants and enums instead of magic strings and numbers.
+- A shared base class or [Template Method](/m/patterns/template-method) for a repeated algorithm skeleton.
+- Generate code from a single schema (OpenAPI, Protobuf) instead of hand-writing models on both sides.
+
+<Callout type="warn" title="Wrong DRY is worse than duplication">
+Two services both have `calculateFee()` with identical code today. Merging them into one shared function couples them: when the parking team changes their rule, the hotel team's fee changes too. If they change for **different reasons**, keep them separate. *"Duplication is far cheaper than the wrong abstraction"* (Sandi Metz).
+</Callout>
+
+## KISS in depth
+
+Signs you are violating KISS:
+- Clever one-liners that need a comment to explain.
+- Patterns used because they are impressive, not because something varies.
+- Generic frameworks for a single use case.
+- Premature optimisation (a custom concurrent structure where `ConcurrentHashMap` works).
+
+In an interview, a **simple design that works and is clearly extensible** beats an elaborate one you cannot finish.
+
+## YAGNI in depth
+
+| Feels responsible | YAGNI says |
+|---|---|
+| "Let's add a plugin system for exporters" | Only CSV is required. Write `CsvExporter`. |
+| "Let's make every class generic" | Make it generic when the second type arrives. |
+| "Let's add caching now" | Add it when measurements show a bottleneck. |
+| "Let's support multiple currencies" | Not in the requirements? Keep a `Money` type so it is *easy* later, but do not build it. |
+
+<Callout type="senior">
+YAGNI is not "design nothing". It is: **keep the code clean and small so adding the feature later is cheap**. Good structure (SRP, small interfaces) is not YAGNI violation; speculative features are. In LLD interviews, mention possible extensions verbally and implement only what was asked.
+</Callout>
+
+<Deep title="Related principles worth knowing" level="Intermediate">
+
+- **Law of Demeter** ("talk to friends, not strangers"): avoid `order.getCustomer().getAddress().getCity()`. Ask `order.shippingCity()`.
+- **Tell, Don't Ask:** tell objects to do work instead of pulling their data out and deciding for them.
+- **Separation of Concerns:** UI, business logic and data access in different places.
+- **Principle of Least Astonishment:** code should behave the way a reader expects (a `get` method should not delete data).
+- **Fail fast:** validate inputs at the boundary and throw early with a clear message.
+- **Composition over inheritance:** see the [next lesson](/m/oop/composition-over-inheritance).
+</Deep>
+
+## Interview questions
+
+<QA q="Can DRY and KISS conflict?">
+Yes. Removing every duplicate can create deep abstractions that are hard to follow, violating KISS. Prefer a little duplication over a confusing abstraction, and apply DRY to genuine shared knowledge.
+</QA>
+<QA q="How does YAGNI fit with SOLID's Open/Closed Principle?">
+OCP says be ready to extend along predicted axes of change. YAGNI says don't build for unpredicted ones. Use the requirements (and the rule of three) to decide which axes are real.
+</QA>
+
+<Takeaways>
+- DRY: one home for each piece of knowledge; similar code is not always duplication.
+- KISS: simplest readable solution wins, especially in interviews.
+- YAGNI: build what is required, keep it clean so the rest is cheap later.
+</Takeaways>

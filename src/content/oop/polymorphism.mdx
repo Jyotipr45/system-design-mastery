@@ -1,0 +1,101 @@
+<Callout type="tldr">
+Polymorphism means **one call, many behaviours**. You call `shape.area()` and a circle, a rectangle or a triangle each answer in their own way. The JVM picks the right method at **runtime** based on the actual object. This is what lets you add new types without touching existing code, and it is the engine behind almost every design pattern.
+</Callout>
+
+<Callout type="analogy">
+A universal remote has one "power" button. Press it at a TV, an AC or a speaker and each device turns on in its own way. The button (the interface) is the same; the behaviour depends on the device that receives it.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Whenever you are about to write `if (type == X) ... else if (type == Y) ...` on the **type** of something, stop and ask: **"Should each type know how to do this itself?"** If yes, put the behaviour in a method on each type and call it polymorphically. The if/else disappears, and adding a new type means adding a class, not editing a switch in ten places.
+</Callout>
+
+## Two kinds of polymorphism
+
+| | Compile time (static) | Runtime (dynamic) |
+|---|---|---|
+| Mechanism | Method **overloading** | Method **overriding** |
+| Decided by | Compiler, from declared argument types | JVM, from the actual object type |
+| Example | `print(int)` vs `print(String)` | `Animal a = new Dog(); a.sound()` gives "Woof" |
+| Design value | Convenience | **Extensibility**, the important one |
+
+<JavaFile path="oop/polymorphism/Demo.java" />
+
+## Dynamic dispatch, visualised
+
+<Flow title="How a.sound() is resolved" height={280}
+  nodes={[
+    { id: 'call', label: 'a.sound()', kind: 'cpu', x: 110, y: 140, sub: 'declared: Animal' },
+    { id: 'obj', label: 'Dog object', kind: 'storage', x: 380, y: 140, sub: 'actual type' },
+    { id: 'vt', label: 'Dog vtable', kind: 'db', x: 640, y: 140, sub: 'method table' },
+    { id: 'dog', label: 'Dog.sound()', kind: 'service', x: 880, y: 70 },
+    { id: 'an', label: 'Animal.sound()', kind: 'service', x: 880, y: 210, sub: 'not used' },
+  ]}
+  edges={['call-obj', 'obj-vt', 'vt-dog:override', 'vt~an']}
+  scenarios={[{ name: 'Dispatch', steps: [
+    'call>obj: The compiler only checks that Animal HAS a sound() method. At runtime the JVM follows the reference to the real object.',
+    'obj>vt: Each class has a method table. The Dog object points to Dog\'s table.',
+    'vt>dog: Dog overrides sound(), so the table entry points to Dog.sound(). Result: "Woof".',
+  ] }]}
+/>
+
+## Polymorphism replaces conditionals
+
+```java
+// title: BAD switch on type, repeated everywhere
+double area(Object s) {
+    if (s instanceof Circle c) return Math.PI * c.r() * c.r();
+    else if (s instanceof Rect r) return r.w() * r.h();
+    // add Triangle -> edit this, perimeter(), draw(), toJson()...
+    throw new IllegalArgumentException();
+}
+```
+
+```java
+// title: GOOD each type knows its own area
+interface Shape { double area(); }
+record Circle(double r) implements Shape { public double area() { return Math.PI * r * r; } }
+// add Triangle -> one new class, nothing else changes
+```
+
+This is the [Open/Closed Principle](/m/oop/solid-ocp) in action, and the basis for Strategy, State, Command, Visitor and most other patterns.
+
+<Callout type="tip" title="When a switch on type IS fine">
+With Java 17 **sealed** hierarchies and pattern matching, a `switch` over a closed set of types is checked for exhaustiveness by the compiler. It is a good choice when the **set of types is fixed** but the **operations keep growing** (the [Visitor](/m/patterns/visitor) trade-off). Polymorphic methods are better when types keep growing.
+</Callout>
+
+<Deep title="Rules for overriding (so polymorphism works)" level="Intermediate">
+
+- Same name and parameter types. Use `@Override` so the compiler catches typos.
+- Return type can be the same or a **subtype** (covariant return).
+- Access cannot be more restrictive (`public` in parent cannot become `protected`).
+- Cannot throw broader **checked** exceptions than the parent.
+- `static`, `private` and `final` methods are not overridden (no dynamic dispatch).
+- Fields are **not** polymorphic: `parentRef.field` uses the declared type's field.
+</Deep>
+
+<Deep title="Performance: is dynamic dispatch slow?" level="Advanced">
+
+Virtually never matters. The JIT uses inline caches: if a call site always sees one type (monomorphic) it inlines the method directly; with two types (bimorphic) it uses a quick type check. Only "megamorphic" call sites with many types fall back to a vtable lookup, which is still a few nanoseconds. Design for clarity.
+</Deep>
+
+## Interview questions
+
+<QA q="What is runtime polymorphism and how does Java implement it?">
+Calling an overridden method through a parent reference executes the subclass version, decided at runtime by the actual object type. The JVM uses per-class method tables (vtables/itables) plus JIT optimisations like inline caching.
+</QA>
+<QA q="Is overloading polymorphism?">
+Yes, ad-hoc or compile time polymorphism. But in design discussions "polymorphism" usually means overriding, because that is what enables extensibility.
+</QA>
+<QA q="Show how polymorphism helps in a parking lot.">
+`Vehicle` has `canFitIn(SpotType)` or `requiredSpot()`, each subclass answers. `PricingStrategy.fee()` has hourly and flat implementations. The lot calls these without any if/else on vehicle or pricing type.
+</QA>
+
+<Takeaways>
+- One interface, many implementations; the JVM picks at runtime.
+- Replace type switches with polymorphic methods when types grow.
+- Use sealed types + switch when types are fixed and operations grow.
+- Always annotate with `@Override`.
+</Takeaways>

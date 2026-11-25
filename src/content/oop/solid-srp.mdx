@@ -1,0 +1,75 @@
+<Callout type="tldr">
+**Single Responsibility Principle:** a class should have **one reason to change**, meaning it should serve one actor or one kind of decision. A class that calculates tax, formats PDFs, saves to the database and sends emails will change whenever tax law, design, storage or email provider changes. Split it so each change touches one small class.
+</Callout>
+
+<Callout type="analogy">
+A restaurant does not have one person who cooks, takes orders, does accounts and cleans. When the menu changes, only the chef is affected; when tax rules change, only the accountant. SRP gives your code the same division of labour.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Do not count methods; count **reasons to change**. For a class, list the people or forces that could ask you to change it: *finance (tax rules), design (invoice layout), DBA (schema), ops (email provider)*. More than one → split along those lines. A quick test: describe the class in one sentence **without using "and"**.
+</Callout>
+
+<JavaFile path="oop/srp/Demo.java" />
+
+<ClassDiagram title="After applying SRP"
+  classes={[
+    { name: 'BillingService', x: 260, y: 10, methods: ['+ bill(Invoice, email)'] },
+    { name: 'TaxCalculator', x: 10, y: 170, methods: ['+ totalWithTax(Invoice)'] },
+    { name: 'InvoiceFormatter', kind: 'interface', x: 250, y: 170, methods: ['+ format(Invoice, total)'] },
+    { name: 'InvoiceRepository', kind: 'interface', x: 490, y: 170, methods: ['+ save(Invoice)'] },
+    { name: 'InvoiceSender', kind: 'interface', x: 250, y: 300, methods: ['+ send(to, body)'] },
+    { name: 'Invoice', x: 520, y: 300, fields: ['- id', '- items: List<LineItem>'] },
+  ]}
+  relations={[
+    { from: 'BillingService', to: 'TaxCalculator', type: 'association' },
+    { from: 'BillingService', to: 'InvoiceFormatter', type: 'association' },
+    { from: 'BillingService', to: 'InvoiceRepository', type: 'association' },
+    { from: 'BillingService', to: 'InvoiceSender', type: 'association' },
+  ]}
+/>
+
+## Responsibilities to separate in almost every LLD
+
+| Responsibility | Typical class | Changes when |
+|---|---|---|
+| Domain data and rules | `Invoice`, `Booking`, `Spot` | business rules change |
+| Calculations / policies | `TaxCalculator`, `PricingStrategy` | pricing or policy changes |
+| Persistence | `XRepository` | storage changes |
+| Presentation / format | `XFormatter`, DTO mappers | UI or API format changes |
+| External communication | `NotificationSender`, `PaymentGateway` | providers change |
+| Orchestration | `XService` | the use case flow changes |
+
+<Callout type="warn" title="Do not over-split">
+SRP does not mean one method per class. If two things always change together for the same reason, they belong together. Splitting `Invoice` into `InvoiceId`, `InvoiceItems`, `InvoiceTotals` without a reason just adds indirection. Cohesion (things that change together stay together) is the other half of SRP.
+</Callout>
+
+<Deep title="SRP at other levels: methods, packages, services" level="Intermediate">
+
+- **Method level:** a method should do one thing at one level of abstraction. If you need a comment like "// now send email" inside, extract a method.
+- **Package level:** package by feature (`booking`, `payment`), not by layer only, so a feature change stays local.
+- **Microservice level:** a service should own one business capability and its data. A service that changes for every team's request is a distributed god class.
+</Deep>
+
+<Deep title="The original definition (Robert C. Martin)" level="Advanced">
+
+Uncle Bob later clarified SRP as: *"A module should be responsible to one, and only one, actor."* The actor framing helps: if the CFO and the CTO can both demand changes to the same class, conflicting edits and accidental breakage follow.
+</Deep>
+
+## Interview questions
+
+<QA q="How do you identify SRP violations in existing code?">
+Large classes with many imports from different domains (SQL, HTTP, formatting), methods that do not use most fields, frequent merge conflicts in one file, tests that need to mock many unrelated things, and names like `Manager`, `Helper`, `Utils`, `Processor` that hide multiple jobs.
+</QA>
+<QA q="Does SRP increase the number of classes? Is that bad?">
+It increases classes but each is small, focused, easy to test and safe to change. The cost is navigation; the benefit is isolated change. Balance it with cohesion.
+</QA>
+
+<Takeaways>
+- One reason to change, one actor to serve.
+- Describe the class without "and".
+- Separate domain rules, persistence, formatting, external I/O and orchestration.
+- Keep together what changes together.
+</Takeaways>

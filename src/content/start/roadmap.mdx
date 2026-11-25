@@ -1,0 +1,119 @@
+<Callout type="tldr">
+8 weeks at about 2 hours per weekday and 4 hours on weekends. Weeks 1 to 4 build LLD skill (OOP, concurrency, patterns, problems). Weeks 5 to 8 build HLD skill (concepts, problems, deep dives). Every weekend is for **mock interviews and redoing problems**, not new topics.
+</Callout>
+
+## The plan at a glance
+
+| Week | Focus | Outcome |
+|---|---|---|
+| 1 | OOP pillars, relationships, SOLID, DRY/KISS/YAGNI, UML | You can model any problem into clean classes |
+| 2 | Concurrency + creational and structural patterns | You can make code thread-safe and pick creational patterns |
+| 3 | Behavioural patterns + first 6 LLD problems | You recognise pattern shapes in problems |
+| 4 | Remaining LLD problems (2 per day) | 60 minute machine coding readiness |
+| 5 | HLD basics: networking, estimation, scaling, LB, caching, databases | You can draw and size a basic system |
+| 6 | Distributed concepts: replication, sharding, Kafka, consistency, resilience, transactions | You can reason about failure and consistency |
+| 7 | HLD problems (one per day, full 45 min drill) | You can run a full HLD round |
+| 8 | Remaining HLD problems + all deep-dive questions + mocks | Senior level follow up answers |
+
+## Week by week
+
+<Deep title="Week 1: OOP foundations" open>
+
+- **Mon:** [Class and Object](/m/oop/class-object), [Encapsulation](/m/oop/encapsulation), [Abstraction](/m/oop/abstraction)
+- **Tue:** [Inheritance](/m/oop/inheritance), [Polymorphism](/m/oop/polymorphism), [Overloading vs Overriding](/m/oop/overloading-overriding)
+- **Wed:** [Interface vs Abstract](/m/oop/interface-vs-abstract), [Association, Aggregation, Composition](/m/oop/association-aggregation-composition), [UML](/m/oop/uml)
+- **Thu:** SOLID: [SRP](/m/oop/solid-srp), [OCP](/m/oop/solid-ocp), [LSP](/m/oop/solid-lsp)
+- **Fri:** [ISP](/m/oop/solid-isp), [DIP](/m/oop/solid-dip), [DRY, KISS, YAGNI](/m/oop/dry-kiss-yagni)
+- **Weekend:** [Composition over Inheritance](/m/oop/composition-over-inheritance), [Immutability](/m/oop/immutability), [Generics](/m/oop/generics), [Exceptions](/m/oop/exception-design). Exercise: refactor an old project of yours using SOLID and write down every violation you found.
+</Deep>
+
+<Deep title="Week 2: Concurrency and patterns, part 1">
+
+- **Mon:** [Threads and Memory Model](/m/concurrency/threads-basics), [Locks](/m/concurrency/locks-synchronization)
+- **Tue:** [Atomics and Concurrent Collections](/m/concurrency/atomics-concurrent-collections), [Executors](/m/concurrency/executors-futures)
+- **Wed:** [Producer-Consumer](/m/concurrency/producer-consumer), [How to pick patterns](/m/patterns/patterns-intro), [Singleton](/m/patterns/singleton)
+- **Thu:** [Factory](/m/patterns/factory), [Abstract Factory](/m/patterns/abstract-factory), [Builder](/m/patterns/builder), [Prototype](/m/patterns/prototype)
+- **Fri:** [Adapter](/m/patterns/adapter), [Decorator](/m/patterns/decorator), [Proxy](/m/patterns/proxy)
+- **Weekend:** [Composite](/m/patterns/composite), [Facade](/m/patterns/facade), [Bridge](/m/patterns/bridge), [Flyweight](/m/patterns/flyweight). Code each pattern from memory once.
+</Deep>
+
+<Deep title="Week 3: Behavioural patterns and first LLD problems">
+
+- **Mon:** [Strategy](/m/patterns/strategy), [Observer](/m/patterns/observer), [State](/m/patterns/state)
+- **Tue:** [Command](/m/patterns/command), [Chain of Responsibility](/m/patterns/chain-of-responsibility), [Template Method](/m/patterns/template-method)
+- **Wed:** [Iterator](/m/patterns/iterator), [Mediator](/m/patterns/mediator), [Memento](/m/patterns/memento), [Visitor](/m/patterns/visitor), [DI and Repository](/m/patterns/di-repository-nullobject)
+- **Thu:** [Tic Tac Toe](/m/lld/tic-tac-toe), [Snake and Ladder](/m/lld/snake-and-ladder)
+- **Fri:** [Parking Lot](/m/lld/parking-lot), [LRU Cache](/m/lld/lru-cache)
+- **Weekend:** [Vending Machine](/m/lld/vending-machine), [Rate Limiter](/m/lld/rate-limiter). Timed: 60 minutes each, then compare.
+</Deep>
+
+<Deep title="Week 4: LLD machine coding sprint">
+
+Two problems per day, timed, from scratch:
+- **Mon:** [Elevator](/m/lld/elevator-system), [Logger](/m/lld/logger)
+- **Tue:** [Movie Ticket Booking](/m/lld/movie-ticket-booking), [Hotel Booking](/m/lld/hotel-booking)
+- **Wed:** [Splitwise](/m/lld/splitwise), [Digital Wallet](/m/lld/digital-wallet)
+- **Thu:** [Notification System](/m/lld/notification-system), [Payment Gateway](/m/lld/payment-gateway)
+- **Fri:** [Task Scheduler](/m/lld/task-scheduler), [Pub-Sub](/m/lld/pub-sub)
+- **Weekend:** [Chess](/m/lld/chess), [ATM](/m/lld/atm), [Library](/m/lld/library-management), [KV Store](/m/lld/kv-store-ttl), [Meeting Rooms](/m/lld/meeting-room-scheduler), [Shopping Cart](/m/lld/shopping-cart), [Car Rental](/m/lld/car-rental), [Stack Overflow](/m/lld/stack-overflow). Do a mock with a friend.
+</Deep>
+
+<Deep title="Week 5: HLD fundamentals">
+
+- **Mon:** [Networking](/m/hld-concepts/networking-basics), [Estimation](/m/hld-concepts/back-of-envelope)
+- **Tue:** [Scalability](/m/hld-concepts/scalability), [Availability](/m/hld-concepts/availability-reliability), [CAP](/m/hld-concepts/cap-theorem)
+- **Wed:** [Load Balancing](/m/hld-concepts/load-balancing), [Proxies and Gateway](/m/hld-concepts/proxies-api-gateway), [CDN](/m/hld-concepts/cdn)
+- **Thu:** [Caching](/m/hld-concepts/caching), [SQL vs NoSQL](/m/hld-concepts/sql-vs-nosql)
+- **Fri:** [Indexing](/m/hld-concepts/database-indexing), [ACID and Isolation](/m/hld-concepts/acid-transactions)
+- **Weekend:** [API Design](/m/hld-concepts/api-design), [Auth](/m/hld-concepts/auth), [Object Storage](/m/hld-concepts/object-storage), and design a [URL Shortener](/m/hld-problems/url-shortener) end to end.
+</Deep>
+
+<Deep title="Week 6: Distributed systems concepts">
+
+- **Mon:** [Replication](/m/hld-concepts/replication), [Sharding](/m/hld-concepts/sharding), [Consistent Hashing](/m/hld-concepts/consistent-hashing)
+- **Tue:** [Kafka](/m/hld-concepts/message-queues-kafka), [Consistency Models](/m/hld-concepts/consistency-models)
+- **Wed:** [Rate Limiting](/m/hld-concepts/rate-limiting), [Fault Tolerance](/m/hld-concepts/fault-tolerance), [Idempotency](/m/hld-concepts/idempotency)
+- **Thu:** [Distributed Transactions](/m/hld-concepts/distributed-transactions), [Microservices and CQRS](/m/hld-concepts/microservices-event-driven)
+- **Fri:** [Service Discovery](/m/hld-concepts/service-discovery), [Leader Election](/m/hld-concepts/leader-election), [Distributed Locks](/m/hld-concepts/distributed-locks), [Quorum and Gossip](/m/hld-concepts/quorum-gossip-heartbeat)
+- **Weekend:** [WebSockets](/m/hld-concepts/websockets-sse), [Monitoring](/m/hld-concepts/monitoring-logging), [Probabilistic DS](/m/hld-concepts/probabilistic-data-structures), [Geospatial](/m/hld-concepts/geospatial), [Search](/m/hld-concepts/search-inverted-index), [Batch vs Stream](/m/hld-concepts/batch-vs-stream)
+</Deep>
+
+<Deep title="Week 7: HLD problems drill">
+
+One full 45 minute drill per day, then read the lesson:
+- **Mon:** [Unique ID](/m/hld-problems/unique-id-generator), [Rate Limiter](/m/hld-problems/rate-limiter-hld)
+- **Tue:** [Notification System](/m/hld-problems/notification-system-hld), [Autocomplete](/m/hld-problems/search-autocomplete)
+- **Wed:** [WhatsApp](/m/hld-problems/whatsapp)
+- **Thu:** [Twitter](/m/hld-problems/twitter), [Instagram](/m/hld-problems/instagram)
+- **Fri:** [YouTube](/m/hld-problems/youtube), [Netflix](/m/hld-problems/netflix)
+- **Weekend:** [Uber](/m/hld-problems/uber), [Food Delivery](/m/hld-problems/food-delivery), [Ticket Booking](/m/hld-problems/ticket-booking), [Google Drive](/m/hld-problems/google-drive)
+</Deep>
+
+<Deep title="Week 8: Senior polish">
+
+- **Mon:** [Payment System](/m/hld-problems/payment-system), [KV Store](/m/hld-problems/key-value-store), [Distributed Cache](/m/hld-problems/distributed-cache)
+- **Tue:** [Message Queue](/m/hld-problems/message-queue-hld), [Web Crawler](/m/hld-problems/web-crawler), [Maps](/m/hld-problems/google-maps)
+- **Wed:** [Leaderboard](/m/hld-problems/leaderboard-top-k), [Logging](/m/hld-problems/distributed-logging), [Metrics](/m/hld-problems/metrics-monitoring), [Airbnb](/m/hld-problems/airbnb)
+- **Thu:** [Yelp](/m/hld-problems/proximity-service), [Stock Exchange](/m/hld-problems/stock-exchange), [Ad Clicks](/m/hld-problems/ad-click-aggregator), [Email](/m/hld-problems/email-service)
+- **Fri:** All [Deep-Dive Questions](/m/deep-dive), answer each out loud in under 3 minutes.
+- **Weekend:** Two full mock interviews (one LLD, one HLD). Redo your 3 weakest problems.
+</Deep>
+
+## Rules that make the plan work
+
+<Cards>
+<Card title="Practise before reading" icon="⏱️">For every problem, try for 30 to 45 minutes first. Reading a solution you never struggled with teaches very little.</Card>
+<Card title="Speak out loud" icon="🗣️">Interviews are spoken. Practise narrating your thinking even when alone.</Card>
+<Card title="Keep a mistakes notebook" icon="📓">Write one line per mistake. Re-read it every Sunday. Patterns in your mistakes are your real syllabus.</Card>
+<Card title="Redo, do not just do" icon="🔁">Redoing Parking Lot three times beats doing three new problems once.</Card>
+</Cards>
+
+<Callout type="tip" title="If you only have 2 weeks">
+Thinking Framework, SOLID, Strategy/Observer/State/Factory/Builder/Singleton, Parking Lot, LRU, Rate Limiter, Movie Booking, then HLD: Estimation, Caching, Sharding, Kafka, URL Shortener, WhatsApp, Twitter, and the first 10 deep-dive questions.
+</Callout>
+
+<Takeaways>
+- Weeks 1 to 4 LLD, weeks 5 to 8 HLD, weekends for mocks and redos.
+- Time box every problem and compare only after trying.
+- Track progress with the "Mark complete" button on each lesson.
+</Takeaways>

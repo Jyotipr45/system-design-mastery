@@ -1,0 +1,66 @@
+<Callout type="tldr">
+An **immutable** object cannot change after it is created. To "change" it you create a new one. Immutable objects are automatically **thread-safe**, safe to share and cache, safe as `HashMap` keys, and easy to reason about. In Java use `final` fields, no setters, defensive copies, or simply a `record`. Model values like Money, Address, DateRange and events as immutable.
+</Callout>
+
+<Callout type="analogy">
+A printed receipt is immutable: if the price was wrong, you get a new receipt, you don't scribble on the old one. Everyone holding a copy sees the same thing forever. A whiteboard is mutable: anyone can wipe it while you're reading.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+For each class ask: **"Is this a thing with identity that changes over time (entity), or a value described entirely by its fields (value object)?"** An `Account` changes balance: entity, mutable state behind encapsulation. `Money(500, INR)` is a value: make it immutable. Also ask: **"Will multiple threads share this?"** If yes, immutability is the cheapest way to make it safe.
+</Callout>
+
+## The five rules
+
+<Steps>
+<Step title="Make the class final">So no subclass can add mutable state or override behaviour. (Records are implicitly final.)</Step>
+<Step title="All fields private and final">Assigned exactly once, in the constructor.</Step>
+<Step title="No setters">Provide methods that return new instances instead: `money.plus(other)`, `date.plusDays(1)`.</Step>
+<Step title="Defensive copies in">If a constructor receives a mutable object (a List, a Date), copy it so the caller cannot change your state later.</Step>
+<Step title="Defensive copies out">Never return a reference to internal mutable state; return a copy or an unmodifiable view.</Step>
+</Steps>
+
+<JavaFile path="oop/immutability/Demo.java" />
+
+## Benefits
+
+| Benefit | Why |
+|---|---|
+| Thread safety | No state changes means no races, no locks needed |
+| Safe sharing and caching | Hand the same instance to anyone |
+| Reliable hash keys | `hashCode` never changes after insertion |
+| Easy reasoning | Validate once in the constructor, valid forever |
+| Failure atomicity | A failed operation cannot leave the object half-changed |
+| Free history | Old versions still exist (useful for undo, event sourcing) |
+
+<Callout type="warn" title="Records are only shallowly immutable">
+`record Team(String name, List<String> members)` will happily store a mutable `ArrayList` the caller still holds. Copy in the compact constructor: `members = List.copyOf(members);`.
+</Callout>
+
+<Deep title="Immutability and garbage: is creating new objects slow?" level="Advanced">
+
+Short-lived objects are extremely cheap on modern JVMs: allocation is a pointer bump and young-generation GC collects dead objects nearly for free. Escape analysis may even avoid heap allocation. Only in very hot loops would you consider a mutable builder (like `StringBuilder` vs `String`). The JDK's `java.time` API (`LocalDate`, `Instant`) is fully immutable for exactly these reasons.
+</Deep>
+
+<Deep title="Immutability in system design" level="Advanced">
+
+The same idea scales up: **append-only logs** (Kafka), **event sourcing** (store immutable events, derive state), **immutable infrastructure** (replace servers instead of patching them), **content-addressed storage** (a file chunk's hash never changes, so it can be cached forever on a CDN). Immutable data is easy to replicate and cache because there are no updates to synchronise.
+</Deep>
+
+## Interview questions
+
+<QA q="How do you make a class immutable in Java?">
+Final class, private final fields, no setters, validation in the constructor, defensive copies of mutable inputs and outputs, and methods that return new instances. Or use a record plus defensive copies.
+</QA>
+<QA q="Is String immutable? Why?">
+Yes. For security (strings are used in class loading, file paths, network addresses), thread safety, string pool sharing, and caching of its hash code.
+</QA>
+
+<Takeaways>
+- Values immutable, entities encapsulated.
+- Final, private final fields, no setters, defensive copies.
+- Records make it easy, but copy mutable components.
+- Immutable = thread-safe for free.
+</Takeaways>
