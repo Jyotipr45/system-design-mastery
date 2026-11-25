@@ -47,3 +47,18 @@ html.light .text-slate-400 { color: #475569; }
 html.light pre.code-surface, html.light .code-surface { background-color: #0b0f19; color: #c9d1e9; }
 html.light .code-surface .text-slate-300 { color: #cbd5e1; }
 html.light .code-surface .text-slate-400 { color: #94a3b8; }
+
+/* ---------- Light mode: darken pastel accent text outside the dark diagram/code panels ---------- */
+html.light .bg-ink-950\/80 { background-color: rgba(248, 250, 252, 0.88); }
+html.light .text-indigo-100:not(.code-surface *), html.light .text-indigo-200:not(.code-surface *), html.light .text-indigo-300:not(.code-surface *) { color: #4338ca; }
+html.light .text-violet-300:not(.code-surface *) { color: #6d28d9; }
+html.light .text-cyan-300:not(.code-surface *) { color: #0e7490; }
+html.light .text-sky-300:not(.code-surface *) { color: #0369a1; }
+html.light .text-emerald-100:not(.code-surface *), html.light .text-emerald-200:not(.code-surface *), html.light .text-emerald-300:not(.code-surface *) { color: #047857; }
+html.light .text-amber-200:not(.code-surface *), html.light .text-amber-300:not(.code-surface *) { color: #b45309; }
+html.light .text-rose-200:not(.code-surface *), html.light .text-rose-300:not(.code-surface *) { color: #be123c; }
+html.light .text-fuchsia-300:not(.code-surface *) { color: #a21caf; }
+html.light .text-pink-200:not(.code-surface *) { color: #be185d; }
+html.light .bg-ink-850 code, html.light code.bg-ink-850 { background-color: #eef2ff; }
+html.light .text-slate-500 { color: #64748b; }
+html.light .text-slate-600 { color: #94a3b8; }
