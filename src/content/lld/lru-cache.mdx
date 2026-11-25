@@ -1,0 +1,71 @@
+<Callout type="tldr">
+An LRU cache evicts the **least recently used** key when full. For **O(1)** `get` and `put`, combine a **HashMap** (key → node) with a **doubly linked list** ordered by recency (head = most recent, tail = least). Every access moves the node to the head; eviction removes the tail. Make it **generic**, add an eviction listener, and for concurrency use a lock (note that even `get` writes) or **shard** the cache.
+</Callout>
+
+## Play with it
+
+<LRUCacheSim />
+
+## How to think about it
+
+<Callout type="think">
+List the operations and required complexity: *get O(1), put O(1), evict O(1)*. Then ask which structure gives each: lookup by key → hash map; "who is least recently used?" and "move to front" in O(1) → doubly linked list (a singly linked list cannot remove a node in O(1) without its predecessor). Then: **what does each node need?** Key (to remove it from the map on eviction), value, prev, next.
+</Callout>
+
+## Structure
+
+<Flow title="HashMap points into a doubly linked list" height={260}
+  nodes={[
+    { id: 'map', label: 'HashMap', kind: 'db', x: 120, y: 130, sub: 'key -> node' },
+    { id: 'h', label: 'HEAD', kind: 'cpu', x: 330, y: 60, sub: 'sentinel' },
+    { id: 'n1', label: 'A', kind: 'storage', x: 480, y: 60, sub: 'MRU' },
+    { id: 'n2', label: 'C', kind: 'storage', x: 630, y: 60 },
+    { id: 'n3', label: 'B', kind: 'storage', x: 780, y: 60, sub: 'LRU' },
+    { id: 't', label: 'TAIL', kind: 'cpu', x: 900, y: 200, sub: 'sentinel' },
+  ]}
+  edges={['map~n1', 'map~n2', 'map~n3', 'h-n1', 'n1-n2', 'n2-n3', 'n3-t']}
+  scenarios={[
+    { name: 'get(C)', steps: ['map>n2: Hash lookup finds C\'s node in O(1).', 'n2>n1: Unlink C and relink it right after HEAD. C becomes most recent.'] },
+    { name: 'put(D) when full', steps: ['t>n3: The node before TAIL (B) is the least recently used.', '@n3: Unlink B and remove key B from the map (that is why nodes store their key).', 'h>n1: Insert D right after HEAD and add it to the map.'] },
+  ]}
+/>
+
+## Code
+
+<JavaFolder dir="lld/lrucache" title="LRU cache: full implementation" />
+
+<Deep title="Why sentinel head and tail nodes?" level="Beginner" open>
+Without them, every insert and remove must check "is this the first node? the last? the only?". Two dummy nodes that never hold data make every real node have a non-null prev and next, so `unlink` and `addFirst` are 2 to 4 lines with no branches.
+</Deep>
+
+<Deep title="Thread safety" level="Intermediate">
+`get` **modifies** the list (moves the node), so a read-write lock gives no benefit: every operation needs the exclusive lock. To scale, **shard**: N independent LRUs, each with its own lock, choosing the shard by `hash(key) % N` (lock striping). The trade-off is that LRU order is per shard, not global, which is usually fine. Caffeine (the best JVM cache) goes further with buffered, lock-free reads and the W-TinyLFU policy.
+</Deep>
+
+<Deep title="Other eviction policies" level="Intermediate">
+
+| Policy | Evicts | Good for |
+|---|---|---|
+| LRU | least recently used | general purpose, recency matters |
+| LFU | least frequently used (O(1) with frequency buckets of linked lists) | stable popularity |
+| FIFO | oldest inserted | simplicity |
+| TTL | expired entries | data that goes stale (see [KV store with TTL](/m/lld/kv-store-ttl)) |
+| W-TinyLFU | admission by frequency sketch + LRU windows | Caffeine; scan resistant |
+
+Making eviction a **Strategy** lets one cache support several policies.
+</Deep>
+
+## Interview questions
+
+<QA q="Implement LFU in O(1).">
+Map key → node (value, freq). Map freq → doubly linked list of nodes with that frequency (LRU order within the same freq). Track `minFreq`. On access, move the node from list f to list f+1, updating minFreq if list f became empty. Evict from the tail of the `minFreq` list.
+</QA>
+<QA q="Can you use LinkedHashMap?">
+Yes: `new LinkedHashMap<>(16, 0.75f, true)` with `removeEldestEntry` overridden. Mention it, but interviewers usually ask you to build the underlying structure.
+</QA>
+
+<Takeaways>
+- HashMap + doubly linked list = O(1) LRU.
+- Sentinels remove edge cases; nodes store keys for eviction.
+- Lock every op (get writes) or shard for concurrency.
+</Takeaways>

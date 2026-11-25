@@ -1,0 +1,82 @@
+<Callout type="tldr">
+A rate limiter decides, per key (user, IP, API key), whether a request is allowed. Put the **algorithm behind an interface** (Strategy) and implement the five classics: **token bucket** (bursty but bounded, the usual default), **leaky bucket** (smooth constant rate), **fixed window** (simple, boundary bursts), **sliding window log** (exact, memory heavy), **sliding window counter** (approximate, O(1) memory). Make each key's state thread-safe with **per-key locking**, and inject time so it is testable.
+</Callout>
+
+## Play with a token bucket
+
+<TokenBucketSim />
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Limit per user, per IP, per API key, or global? Which window (per second, per minute)? Should bursts be allowed? What happens on reject: 429, queue, or degrade? Single server or distributed?* In LLD rounds, assume one process and mention the distributed version at the end. Different endpoints may have different rules, so the limiter should be configurable.
+</Callout>
+
+## Step 2: Design
+
+<ClassDiagram title="Rate limiter"
+  classes={[
+    { name: 'RateLimiter', kind: 'interface', x: 300, y: 10, methods: ['+ allow(key): boolean', '+ name()'] },
+    { name: 'TokenBucketLimiter', x: 0, y: 190, w: 180, fields: ['capacity, refill/sec'] },
+    { name: 'LeakyBucketLimiter', x: 190, y: 190, w: 180, fields: ['capacity, leak/sec'] },
+    { name: 'FixedWindowLimiter', x: 380, y: 190, w: 180, fields: ['limit, window'] },
+    { name: 'SlidingWindowLogLimiter', x: 570, y: 190, w: 210, fields: ['limit, window'] },
+    { name: 'SlidingWindowCounterLimiter', x: 280, y: 330, w: 230, fields: ['limit, window'] },
+    { name: 'TimeSource', kind: 'interface', x: 640, y: 20, w: 150, methods: ['+ nanos()'] },
+  ]}
+  relations={[
+    { from: 'TokenBucketLimiter', to: 'RateLimiter', type: 'implements' },
+    { from: 'LeakyBucketLimiter', to: 'RateLimiter', type: 'implements' },
+    { from: 'FixedWindowLimiter', to: 'RateLimiter', type: 'implements' },
+    { from: 'SlidingWindowLogLimiter', to: 'RateLimiter', type: 'implements' },
+    { from: 'SlidingWindowCounterLimiter', to: 'RateLimiter', type: 'implements' },
+  ]}
+/>
+
+## The five algorithms
+
+| Algorithm | State per key | Bursts | Accuracy | Notes |
+|---|---|---|---|---|
+| Token bucket | tokens + last refill time | yes, up to capacity | good | default choice; refill lazily on each call |
+| Leaky bucket | level + last leak time | no | good | smooths output, good for queues to fragile downstreams |
+| Fixed window | one counter per window | 2x at boundaries | poor at edges | trivially implemented with Redis INCR + EXPIRE |
+| Sliding window log | timestamps of accepted requests | no | exact | memory = limit per key |
+| Sliding window counter | current + previous counters | slight | ~exact | weighted estimate, O(1) memory |
+
+<Formula note="Sliding window counter estimate at time t inside the current window">
+estimated = current_count + previous_count × (1 − elapsed_fraction_of_current_window)
+</Formula>
+
+## Step 3: Code
+
+<JavaFolder dir="lld/ratelimiter" title="Rate limiters: full implementation" />
+
+The demo sends 8 requests at 0 ms, 900 ms and 1100 ms against a limit of 5/second. Fixed window lets **10 requests through within 200 ms** around the boundary; the sliding algorithms don't.
+
+<Deep title="Thread safety: per-key locks, lazy refill" level="Intermediate" open>
+- State lives in a `ConcurrentHashMap<key, State>`; `computeIfAbsent` creates it atomically.
+- Each key's state is updated under `synchronized (state)`, so different users never contend, and one hot user cannot slow down others.
+- No background refill thread: tokens are added **lazily** from elapsed time whenever `allow` is called. Millions of idle keys cost nothing but memory (evict idle keys with a TTL in production).
+- The demo fires 1000 concurrent requests at a bucket of 100: exactly 100 pass.
+</Deep>
+
+<Deep title="Going distributed" level="Advanced">
+With 20 API servers, in-memory limiters give each server its own budget (20x the limit). Options: a central **Redis** with a Lua script doing the token bucket atomically; sticky routing by key; or local limiters with a share of the global budget. See [Distributed Rate Limiter](/m/hld-problems/rate-limiter-hld).
+</Deep>
+
+## Extensions
+
+- **Rules per endpoint/tier:** a `RuleProvider` mapping (route, plan) → limiter config.
+- **Headers:** return `X-RateLimit-Remaining`, `Retry-After`.
+- **Composite limits:** 10/second AND 1000/day: check both (Composite pattern).
+- **Where to plug it:** a servlet filter / Spring interceptor ([Chain of Responsibility](/m/patterns/chain-of-responsibility)) or the API gateway.
+
+<QA q="Token bucket vs leaky bucket?">
+Token bucket allows bursts up to the bucket size and then enforces the refill rate; good for user-facing APIs. Leaky bucket enforces a constant outflow; good for protecting a downstream that cannot handle bursts.
+</QA>
+
+<Takeaways>
+- Strategy interface, five algorithms with clear trade-offs.
+- Per-key state in a concurrent map, per-key locking, lazy refill.
+- Inject time; test boundary behaviour.
+</Takeaways>

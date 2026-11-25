@@ -1,0 +1,86 @@
+<Callout type="tldr">
+A notification system turns **domain events** ("order shipped") into **messages on channels** (email, SMS, push) according to **user preferences**. Design it as a pipeline: **dedupe** (idempotency key) → **resolve preferences** (opt-in, quiet hours, priority) → **render templates** → **deliver via a channel strategy** with **retries and exponential backoff** → **dead-letter** what still fails.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Which channels? Can users opt out per channel or per category? Quiet hours? Priorities (OTP vs marketing)? Templates and localisation? Delivery guarantees: at least once, and what about duplicates? Rate limits per user? Scheduling?* The interviewer is checking for **extensibility** (new channel) and **reliability** (retries, duplicates).
+</Callout>
+
+## Step 2: Design
+
+<Flow title="Notification pipeline" height={300}
+  nodes={[
+    { id: 'ev', label: 'Domain event', kind: 'stream', x: 90, y: 150, sub: 'ORDER_SHIPPED' },
+    { id: 'dd', label: 'Dedupe', kind: 'lock', x: 260, y: 150, sub: 'idempotency key' },
+    { id: 'pref', label: 'Preferences', kind: 'db', x: 430, y: 150, sub: 'opt-in, quiet hours' },
+    { id: 'tpl', label: 'Templates', kind: 'log', x: 600, y: 150 },
+    { id: 'em', label: 'Email', kind: 'notify', x: 820, y: 50 },
+    { id: 'sms', label: 'SMS', kind: 'mobile', x: 820, y: 150 },
+    { id: 'push', label: 'Push', kind: 'notify', x: 820, y: 250 },
+  ]}
+  edges={['ev-dd', 'dd-pref', 'pref-tpl', 'tpl-em', 'tpl-sms:retry', 'tpl-push']}
+  scenarios={[{ name: 'Order shipped', steps: [
+    'ev>dd: Event arrives (possibly twice: queues are at-least-once). Seen key? Drop it.',
+    'dd>pref: Look up the user: which channels are opted in, are they in quiet hours, what is the priority?',
+    'pref>tpl: Render the template for each (event, channel) pair with the event data.',
+    'tpl>em: Email channel sends via its provider adapter.',
+    'tpl>sms: SMS fails with a timeout: retry with exponential backoff, succeeds on attempt 2.',
+    'tpl>push: Push goes to the device token. Permanent failures go to a dead-letter list.',
+  ] }]}
+/>
+
+<ClassDiagram title="Notification system"
+  classes={[
+    { name: 'NotificationService', x: 10, y: 10, w: 240, fields: ['- channels: Map<Type, Channel>', '- users, templates', '- processedKeys: Set'], methods: ['+ handle(request)', '- deliverWithRetry(ch, msg)'] },
+    { name: 'Channel', kind: 'interface', x: 330, y: 10, w: 200, methods: ['+ type()', '+ addressOf(user)', '+ send(Message)'] },
+    { name: 'EmailChannel', x: 260, y: 200, w: 130 },
+    { name: 'SmsChannel', x: 400, y: 200, w: 120 },
+    { name: 'PushChannel', x: 530, y: 200, w: 120 },
+    { name: 'TemplateEngine', x: 10, y: 250, w: 200, methods: ['+ register(event, ch, ...)', '+ render(...)'] },
+  ]}
+  relations={[
+    { from: 'NotificationService', to: 'Channel', type: 'association', toCard: '*' },
+    { from: 'EmailChannel', to: 'Channel', type: 'implements' },
+    { from: 'SmsChannel', to: 'Channel', type: 'implements' },
+    { from: 'PushChannel', to: 'Channel', type: 'implements' },
+    { from: 'NotificationService', to: 'TemplateEngine', type: 'association' },
+  ]}
+/>
+
+## Patterns used
+
+| Pattern | Where |
+|---|---|
+| Strategy | `Channel` implementations |
+| Adapter | each channel wraps a provider SDK (SES, Twilio, FCM) |
+| Observer | domain events trigger notifications without the order service knowing |
+| Template Method / templates | content lives in data, rendered per channel |
+| Retry with backoff (+ jitter) | transient provider failures |
+| Dead letter queue | permanent failures for later inspection |
+
+## Code
+
+<JavaFolder dir="lld/notification" title="Notification system: full implementation" />
+
+<Deep title="Retryable vs non-retryable failures" level="Intermediate" open>
+A timeout or 503 is **retryable**; an invalid phone number or missing device token is **not**. Retrying permanent errors wastes money and can get you rate-limited by providers. The `DeliveryResult` carries a `retryable` flag so the retry loop can stop early. Add **jitter** to backoff so many failed messages don't retry in lockstep.
+</Deep>
+
+<Deep title="Moving to production (HLD)" level="Advanced">
+Replace the direct call with a queue per channel and worker pools consuming them, so a slow SMS provider doesn't delay emails (bulkheads). Store the idempotency keys in Redis with a TTL. Track delivery status and provider callbacks (delivered, bounced). Rate-limit per user and per provider. See [Notification System HLD](/m/hld-problems/notification-system-hld).
+</Deep>
+
+## Extensions
+
+- New channel (WhatsApp, Slack): one `Channel` class + templates.
+- Scheduling and digests: store notifications and batch them hourly.
+- Localisation: templates keyed by (event, channel, locale).
+- User-level frequency caps: a [rate limiter](/m/lld/rate-limiter) before delivery.
+
+<Takeaways>
+- Pipeline: dedupe → preferences → template → channel → retry → DLQ.
+- Channels as strategies/adapters; content as templates.
+- Distinguish retryable and permanent failures.
+</Takeaways>

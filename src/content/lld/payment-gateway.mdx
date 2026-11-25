@@ -1,0 +1,87 @@
+<Callout type="tldr">
+A payment gateway LLD tests three things: **idempotency** (a retried request must never charge twice), a **strict state machine** (CREATED → PROCESSING → SUCCEEDED/FAILED → REFUNDED), and **provider abstraction** (each PSP behind an **Adapter**, chosen by a **routing strategy** with **failover** on soft failures but not on hard declines).
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Payment methods (card, UPI, net banking)? Multiple providers and routing rules? Refunds, partial refunds? What does the client do on timeout? Webhooks? Currency?* The most important answer: **clients WILL retry** on timeouts, so every write API takes an idempotency key.
+</Callout>
+
+## Step 2: Model
+
+<StateMachine title="Payment states" height={300}
+  states={[
+    { id: 'CREATED', x: 110, y: 140, initial: true },
+    { id: 'PROCESSING', x: 360, y: 140 },
+    { id: 'SUCCEEDED', x: 620, y: 70, color: '#34d399' },
+    { id: 'FAILED', x: 620, y: 230, final: true, color: '#f87171' },
+    { id: 'REFUNDED', x: 840, y: 70, final: true },
+  ]}
+  transitions={['CREATED>PROCESSING: start', 'PROCESSING>SUCCEEDED: provider ok', 'PROCESSING>FAILED: all providers failed', 'SUCCEEDED>REFUNDED: refund']}
+/>
+
+<ClassDiagram title="Payment gateway"
+  classes={[
+    { name: 'PaymentService', x: 10, y: 10, w: 250, fields: ['- byIdemKey: Map', '- providers: List<PaymentProvider>'], methods: ['+ pay(PaymentRequest): Payment', '+ refund(paymentId)', '- route(method)'] },
+    { name: 'Payment', x: 10, y: 220, w: 220, fields: ['- status: PaymentStatus', '- providerRef', '- history'], methods: ['+ transition(next, note)'] },
+    { name: 'PaymentProvider', kind: 'interface', x: 340, y: 10, w: 250, methods: ['+ supports(): Set<Method>', '+ charge(amt, cur, instr, key)', '+ refund(ref, amt)'] },
+    { name: 'RazorpayAdapter', x: 300, y: 220, w: 160, fields: ['- sdk: FakeRazorpaySdk'] },
+    { name: 'FlakyCardProvider', x: 480, y: 220, w: 170 },
+    { name: 'PaymentStatus', kind: 'enum', x: 680, y: 20, w: 170, methods: ['+ canMoveTo(next)'] },
+  ]}
+  relations={[
+    { from: 'PaymentService', to: 'Payment', type: 'composition', toCard: '*' },
+    { from: 'PaymentService', to: 'PaymentProvider', type: 'association', toCard: '*' },
+    { from: 'RazorpayAdapter', to: 'PaymentProvider', type: 'implements' },
+    { from: 'FlakyCardProvider', to: 'PaymentProvider', type: 'implements' },
+    { from: 'Payment', to: 'PaymentStatus', type: 'association' },
+  ]}
+/>
+
+## Idempotency, step by step
+
+<Sequence title="Client retries after a timeout"
+  participants={['Client', 'PaymentService', 'Provider']}
+  messages={[
+    'Client>PaymentService: pay(order O-2, key=idem-2)',
+    'PaymentService>Provider: charge(1000.00) | slow...',
+    'note Client: timeout! retry with SAME key',
+    'Client>PaymentService: pay(order O-2, key=idem-2)',
+    'note PaymentService: computeIfAbsent(key) -> same Payment; lock it; status != CREATED',
+    'Provider-->PaymentService: captured pay_100000',
+    'PaymentService-->Client: P-2 SUCCEEDED (first call)',
+    'PaymentService-->Client: P-2 SUCCEEDED (retry gets the stored result)',
+  ]}
+/>
+
+Rules implemented:
+1. Same merchant + key → same `Payment` object (atomic `computeIfAbsent`).
+2. Processing happens under the payment's lock; a concurrent retry waits, then sees the final status.
+3. Same key with a **different** body → rejected (protects against client bugs).
+4. The key is also passed to the provider, so the provider dedupes too.
+
+## Code
+
+<JavaFolder dir="lld/payment" title="Payment gateway: full implementation" />
+
+<Deep title="Soft vs hard failures and failover" level="Intermediate" open>
+A **timeout or 5xx** from one provider is a soft failure: try the next provider for that method. A **bank decline** (insufficient funds, wrong CVV) is a hard failure: trying another provider would just decline again and may look like fraud, so stop. Careful: after a **timeout** the first provider may actually have charged the customer, so production systems query the provider's status (or wait for its webhook) before failing over, and reconcile daily.
+</Deep>
+
+<Deep title="Money and ledgers" level="Advanced">
+Amounts are `long` paise with an explicit currency. Real systems record every movement in a **double-entry ledger** (debit one account, credit another, always balanced), keep payment records immutable with an append-only history, and run **reconciliation** against provider settlement reports. See [Payment System HLD](/m/hld-problems/payment-system) and [Digital Wallet](/m/lld/digital-wallet).
+</Deep>
+
+## Extensions
+
+- Partial refunds: track `refundedAmount`, allow multiple refunds up to the captured amount.
+- Webhooks from providers: update status via the same state machine (idempotently: providers resend).
+- Smart routing: choose the provider with the best success rate per bank/BIN (a Strategy using live metrics).
+- Saved cards: tokenisation; never store raw card numbers (PCI DSS).
+
+<Takeaways>
+- Idempotency keys on every write; atomic get-or-create; reject mismatched bodies.
+- Explicit state machine with guarded transitions.
+- Providers behind adapters; failover on soft failures only.
+</Takeaways>
