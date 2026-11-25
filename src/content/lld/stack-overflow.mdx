@@ -1,0 +1,66 @@
+<Callout type="tldr">
+Model **User**, **Question**, **Answer** (both extend a small **Post** base with votes and comments), **tags** with an index, and **reputation rules** in one policy class. Enforce the rules interviewers check: **one vote per user per post** (changing a vote reverses the old effect), no self-voting, a **reputation threshold** to downvote, only the asker can **accept** an answer, and **notifications** via an observer.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Votes on questions and answers? Reputation rules? Comments? Tags and search? Accepted answers? Badges, bounties, moderation, closing duplicates?* Implement the core loop (ask, answer, vote, accept, reputation, tags) and list the rest as extensions.
+</Callout>
+
+## Model
+
+<ClassDiagram title="Stack Overflow"
+  classes={[
+    { name: 'Post', kind: 'abstract', x: 280, y: 10, w: 230, fields: ['id, author, body, createdAt', '- votes: voterId -> +1/-1', '- comments'], methods: ['+ score()'] },
+    { name: 'Question', x: 120, y: 220, w: 210, fields: ['title, tags', '- answers', '- accepted: Answer'] },
+    { name: 'Answer', x: 460, y: 220, w: 180, fields: ['question'] },
+    { name: 'User', x: 10, y: 10, w: 180, fields: ['id, name, reputation'] },
+    { name: 'StackOverflow', x: 600, y: 10, w: 220, fields: ['- tagIndex: tag -> ids', '- listeners'], methods: ['+ ask, answer, vote', '+ accept, byTag, search'] },
+    { name: 'ReputationPolicy', x: 660, y: 330, w: 180, methods: ['+ forVote(post, type)'] },
+  ]}
+  relations={[
+    { from: 'Question', to: 'Post', type: 'inherits' },
+    { from: 'Answer', to: 'Post', type: 'inherits' },
+    { from: 'Question', to: 'Answer', type: 'composition', toCard: '*' },
+    { from: 'Post', to: 'User', type: 'association', label: 'author' },
+    { from: 'StackOverflow', to: 'ReputationPolicy', type: 'dependency' },
+  ]}
+/>
+
+## Reputation rules (simplified real ones)
+
+| Event | Effect |
+|---|---|
+| Question upvoted | author +5 |
+| Answer upvoted | author +10 |
+| Post downvoted | author -2 (voter -1 when downvoting an answer) |
+| Answer accepted | answerer +15 |
+| Downvote allowed | only with 125+ reputation |
+
+Changing a vote first **reverses** the old effect, then applies the new one. That's why votes are stored per voter in a map rather than as two counters.
+
+## Code
+
+<JavaFolder dir="lld/stackoverflow" title="Stack Overflow: full implementation" />
+
+<Deep title="Concurrency and consistency" level="Intermediate" open>
+Voting reads and writes several things (the post's vote map, two users' reputation), so `vote` and `accept` are synchronized here. In a database, store votes in a table with a **unique (voter, post)** constraint, and update reputation either in the same transaction or asynchronously from vote events (eventual consistency is fine for reputation). Real Stack Overflow also floors reputation at 1.
+</Deep>
+
+<Deep title="Search and ranking at scale" level="Advanced">
+The naive `contains` search is O(all questions). Real systems use an [inverted index](/m/hld-concepts/search-inverted-index) (Elasticsearch) with ranking by text relevance + votes + recency, and tag pages served from a cache. "Hot questions" is a time-decayed score, similar to Reddit/HN ranking formulas.
+</Deep>
+
+## Extensions
+
+- Badges: observers on events ("first answer accepted").
+- Bounties: escrow reputation on a question, award on accept.
+- Moderation: close/duplicate votes with thresholds; flags queue.
+- Edits with history: store revisions (Memento/event log).
+
+<Takeaways>
+- Post base class for shared voting/comments; Question owns Answers.
+- One vote per user per post, reversible.
+- Reputation rules centralised; events drive notifications.
+</Takeaways>

@@ -1,0 +1,68 @@
+<Callout type="tldr">
+Separate four concerns: the **Cart** (what the user wants), **Inventory** (what exists, with **reservations**), the **PricingEngine** (an ordered pipeline of **pricing rules**: category discounts, buy-X-get-Y, coupons, shipping), and **Checkout** (reserve stock → charge → commit stock, or release on failure). Prices are always **recomputed at checkout**, never trusted from the cart.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Coupons and offers: which types, can they stack, in what order? Is stock reserved when added to cart or at checkout? What happens if payment fails? Guest carts? Price changes while items sit in the cart?* The two traps: **overselling** (no reservation) and **rule explosion** (if/else for every promotion).
+</Callout>
+
+## Design
+
+<ClassDiagram title="Shopping cart and checkout"
+  classes={[
+    { name: 'CheckoutService', x: 10, y: 10, w: 240, methods: ['+ quote(cart): PriceBreakdown', '+ checkout(cart, charge): Order'] },
+    { name: 'Cart', x: 10, y: 200, w: 200, fields: ['userId', '- lines: sku -> qty'], methods: ['+ add, setQty, clear'] },
+    { name: 'Inventory', x: 300, y: 10, w: 220, fields: ['- onHand', '- reserved'], methods: ['+ reserve(lines) all-or-nothing', '+ commit, release'] },
+    { name: 'PricingEngine', x: 300, y: 200, w: 220, fields: ['- rules: List<PricingRule> (ordered)'], methods: ['+ price(items)'] },
+    { name: 'PricingRule', kind: 'interface', x: 590, y: 200, w: 200, methods: ['+ apply(items, running)'] },
+    { name: 'PercentOffCategory', x: 520, y: 360, w: 170 },
+    { name: 'BuyXGetYFree', x: 700, y: 360, w: 140 },
+    { name: 'FlatCouponAboveMin', x: 520, y: 450, w: 180 },
+    { name: 'ShippingFee', x: 710, y: 450, w: 120 },
+  ]}
+  relations={[
+    { from: 'CheckoutService', to: 'Inventory', type: 'association' },
+    { from: 'CheckoutService', to: 'PricingEngine', type: 'association' },
+    { from: 'CheckoutService', to: 'Cart', type: 'dependency' },
+    { from: 'PricingEngine', to: 'PricingRule', type: 'aggregation', toCard: '*' },
+    { from: 'PercentOffCategory', to: 'PricingRule', type: 'implements' },
+    { from: 'BuyXGetYFree', to: 'PricingRule', type: 'implements' },
+    { from: 'FlatCouponAboveMin', to: 'PricingRule', type: 'implements' },
+    { from: 'ShippingFee', to: 'PricingRule', type: 'implements' },
+  ]}
+/>
+
+<Sequence title="Checkout"
+  participants={['User', 'CheckoutService', 'PricingEngine', 'Inventory', 'Payment']}
+  messages={[
+    'User>CheckoutService: checkout(cart)',
+    'CheckoutService>PricingEngine: price(items) | recompute, never trust client prices',
+    'CheckoutService>Inventory: reserve(lines) | all-or-nothing; fails if stock ran out',
+    'CheckoutService>Payment: charge(total)',
+    'Payment-->CheckoutService: ok (or failed -> release reservation)',
+    'CheckoutService>Inventory: commit(lines)',
+    'CheckoutService-->User: Order ORD-1',
+  ]}
+/>
+
+## Code
+
+<JavaFolder dir="lld/shoppingcart" title="Shopping cart: full implementation" />
+
+<Deep title="Why an ordered rule pipeline?" level="Intermediate" open>
+Promotions change weekly. Each rule is one small class (OCP), and the engine applies them **in order** with a running total, so "20% off apparel, then coupon on the reduced amount, then shipping on the final amount" is just the list order. Each rule records a labelled line, so the customer sees exactly why the price is what it is. Rules can be loaded from configuration or a promotions service.
+</Deep>
+
+<Deep title="When to reserve stock" level="Advanced">
+- **On add to cart:** great UX for scarce items, but carts are abandoned constantly, so reservations need a short TTL.
+- **At checkout (shown here):** stock can disappear between browsing and paying, but no capacity is wasted. Most shops do this, with a TTL'd reservation during the payment window (same idea as [movie seat holds](/m/lld/movie-ticket-booking)).
+- At scale: inventory as rows with conditional decrements (`UPDATE stock SET qty = qty - 2 WHERE sku = ? AND qty >= 2`).
+</Deep>
+
+<Takeaways>
+- Cart, Inventory, Pricing, Checkout as separate responsibilities.
+- Pricing = ordered list of rules with labelled adjustments.
+- Reserve → charge → commit; release on failure.
+</Takeaways>
