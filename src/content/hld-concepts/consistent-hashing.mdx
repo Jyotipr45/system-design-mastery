@@ -1,0 +1,47 @@
+<Callout type="tldr">
+With `hash(key) % N`, changing N moves **almost every key** (80% when going from 4 to 5 nodes). **Consistent hashing** places nodes and keys on a **ring**; a key belongs to the **next node clockwise**. Adding or removing a node only moves the keys in its arc (**~1/N**). **Virtual nodes** (each server placed many times) even out the load. Used by Dynamo, Cassandra, Riak, Memcached clients, CDNs and load balancers.
+</Callout>
+
+## Play with the ring
+
+<ConsistentHashRing />
+
+## How it works
+
+<Steps>
+<Step title="Hash space as a circle">Hash outputs (say 0 to 2^64-1) wrap around into a ring.</Step>
+<Step title="Place nodes">Hash each server's name (or name#i for virtual nodes) to positions on the ring.</Step>
+<Step title="Place keys">Hash each key; walk clockwise to the first node: that's the owner.</Step>
+<Step title="Add a node">It takes over only the keys between its predecessor and itself. Everyone else is untouched.</Step>
+<Step title="Remove a node">Its keys move to the next node clockwise. Again, only one arc moves.</Step>
+<Step title="Replicas">Store each key on the next N distinct nodes clockwise (the preference list).</Step>
+</Steps>
+
+<JavaFolder dir="hld/consistenthashing" title="Consistent hashing with virtual nodes" />
+
+From the demo: with 200 virtual nodes, load is within ~13% across nodes and adding a 5th node moves ~21% of keys (ideal 20%). Modulo hashing moves **80%**.
+
+## Why virtual nodes?
+
+| Without vnodes | With vnodes |
+|---|---|
+| few random points → very uneven arcs | many points per server → arcs average out |
+| a removed node dumps all its keys on ONE neighbour | its keys spread across many nodes |
+| can't weight servers | bigger servers get more vnodes |
+
+<Deep title="Alternatives" level="Advanced" open>
+- **Rendezvous (highest random weight) hashing:** for each key, compute hash(key, node) for every node and pick the max. Minimal movement, no ring, O(N) per lookup.
+- **Jump consistent hash** (Google): O(log N), tiny memory, but nodes must be numbered 0..N-1 (only add/remove at the end).
+- **Maglev hashing:** lookup table for very fast load balancer decisions.
+- **Fixed logical shards + directory** (see [Sharding](/m/hld-concepts/sharding)) is often simpler operationally.
+</Deep>
+
+<QA q="Where would you use consistent hashing in an interview design?">
+Distributing keys across cache nodes (so adding a Redis node doesn't flush the whole cache), partitioning a key-value store, sticky routing of users to WebSocket servers or game servers, and choosing replica sets in Dynamo-style databases.
+</QA>
+
+<Takeaways>
+- Ring + clockwise ownership: adding/removing a node moves ~1/N keys.
+- Virtual nodes for balance and weighting.
+- Replicas = next N distinct nodes clockwise.
+</Takeaways>

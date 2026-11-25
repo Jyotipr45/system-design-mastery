@@ -1,0 +1,71 @@
+<Callout type="tldr">
+Pick a database from **access patterns and consistency needs**, not fashion. **Relational (SQL)**: structured data, joins, ACID transactions, flexible queries: the default. **Key-value** (Redis, DynamoDB): lookups by key at huge scale. **Document** (MongoDB): self-contained JSON aggregates with evolving schemas. **Wide-column** (Cassandra, HBase): massive write throughput, queries by partition key. **Graph** (Neo4j): relationship traversals. Plus **search engines**, **time-series** and **object storage**.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask, in this order:
+1. **What are the queries?** By key only? Ranges? Joins across entities? Full-text? Graph traversals?
+2. **What consistency do I need?** Money and inventory need transactions; feeds and metrics tolerate eventual consistency.
+3. **What scale?** Writes per second, data size. Most apps fit comfortably in PostgreSQL with replicas for a long time.
+4. **How will the schema evolve?** Fixed and relational, or varied per item?
+</Callout>
+
+## The families
+
+| Type | Data model | Strengths | Weaknesses | Examples | Typical use |
+|---|---|---|---|---|---|
+| Relational | tables, rows, foreign keys | ACID, joins, ad-hoc SQL, constraints | horizontal write scaling is hard | PostgreSQL, MySQL | orders, payments, users, inventory |
+| Key-value | key → blob | O(1) access, massive scale, simple | no queries beyond the key | Redis, DynamoDB, etcd | sessions, carts, caches, feature flags |
+| Document | JSON documents | flexible schema, data that is read together stays together | joins are weak, duplication | MongoDB, Couchbase | catalogues, CMS, user profiles |
+| Wide-column | partition key + clustering columns | huge write throughput, linear scale, multi-DC | query-driven modelling, limited secondary access | Cassandra, ScyllaDB, HBase, Bigtable | messages, time series, activity logs |
+| Graph | nodes + edges | multi-hop traversals | not for bulk analytics | Neo4j, Neptune | social graphs, fraud rings, recommendations |
+| Search | inverted index | full-text, relevance, facets | not a primary store | Elasticsearch, OpenSearch | search boxes, log search |
+| Time-series | time-indexed points | compression, downsampling | specialised | Prometheus, InfluxDB, TimescaleDB | metrics, IoT |
+| Object storage | blobs by key | cheap, durable, huge | no queries, higher latency | S3, GCS | images, video, backups |
+
+## ACID vs BASE
+
+| ACID (most SQL) | BASE (many NoSQL) |
+|---|---|
+| **A**tomic: all or nothing | **B**asically **A**vailable |
+| **C**onsistent: constraints hold | **S**oft state: may change without input as replicas converge |
+| **I**solated: concurrent txns don't interfere | **E**ventually consistent |
+| **D**urable: committed data survives crashes | |
+
+<Callout type="warn" title="Myths">
+- "NoSQL scales, SQL doesn't": PostgreSQL/MySQL handle very large workloads with replicas and partitioning; NewSQL (Spanner, CockroachDB, YugabyteDB) gives SQL + horizontal scale.
+- "NoSQL has no schema": the schema moves into your application code. You still need to design it.
+- Many NoSQL stores now offer transactions (MongoDB, DynamoDB) with limits.
+</Callout>
+
+## Polyglot persistence in one system
+
+<Flow title="E-commerce: each store does what it is best at" height={300}
+  nodes={[
+    { id: 'svc', label: 'Services', kind: 'service', x: 120, y: 150 },
+    { id: 'pg', label: 'PostgreSQL', kind: 'db', x: 450, y: 40, sub: 'orders, payments' },
+    { id: 'redis', label: 'Redis', kind: 'cache', x: 450, y: 120, sub: 'sessions, carts' },
+    { id: 'es', label: 'Elasticsearch', kind: 'search', x: 450, y: 200, sub: 'product search' },
+    { id: 's3', label: 'S3', kind: 'storage', x: 450, y: 280, sub: 'images' },
+    { id: 'cass', label: 'Cassandra', kind: 'db', x: 780, y: 150, sub: 'activity events' },
+  ]}
+  edges={['svc-pg', 'svc-redis', 'svc-es', 'svc-s3', 'svc-cass']}
+  scenarios={[{ name: 'Who stores what', steps: ['svc>pg: Money and inventory need ACID transactions: relational.', 'svc>redis: Sessions and carts are key lookups with TTLs: key-value.', 'svc>es: Search needs an inverted index with relevance: search engine (fed from Postgres via CDC).', 'svc>s3: Images are large blobs: object storage behind a CDN.', 'svc>cass: Billions of click events, write-heavy, queried by user+time: wide-column.'] }]}
+/>
+
+<Deep title="Data modelling differs: query-first vs entity-first" level="Advanced" open>
+In SQL you model **entities** and normalise, then write any query. In Cassandra/DynamoDB you model **queries**: design one table per access pattern, choose the **partition key** (distribution) and **sort/clustering key** (ordering within a partition), and denormalise. Example for chat: `messages_by_conversation (conversation_id PARTITION, sent_at CLUSTERING DESC)`. Changing a query later may mean a new table and a backfill.
+</Deep>
+
+<QA q="Which database for a chat app's messages?">
+Write-heavy, append-only, read by conversation in time order, huge volume: a wide-column store (Cassandra/HBase) partitioned by conversation id and clustered by time is the classic answer (Discord used Cassandra, then ScyllaDB). User accounts and group membership can live in a relational DB.
+</QA>
+
+<Takeaways>
+- Choose by access pattern, consistency, scale and schema evolution.
+- SQL is the default; NoSQL types solve specific problems.
+- Real systems are polyglot.
+- NoSQL modelling is query-first: partition and sort keys.
+</Takeaways>

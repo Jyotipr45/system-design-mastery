@@ -1,0 +1,86 @@
+<Callout type="tldr">
+A transaction groups operations into one **all-or-nothing** unit with **ACID** guarantees. The subtle part is **Isolation**: databases trade correctness for speed with **isolation levels** (Read Uncommitted, Read Committed, Repeatable Read, Serializable) that allow or prevent anomalies (**dirty reads, non-repeatable reads, phantoms, lost updates, write skew**). Implementations use **locks** (pessimistic) or **MVCC** (versions), and apps add **optimistic locking** with version columns.
+</Callout>
+
+## ACID
+
+| Property | Meaning | How databases do it |
+|---|---|---|
+| Atomicity | all statements commit or none | undo logs / rollback |
+| Consistency | constraints and invariants hold | foreign keys, checks, unique constraints, your code |
+| Isolation | concurrent transactions don't see each other's half-done work | locks, MVCC, serializable snapshot isolation |
+| Durability | committed data survives a crash | write-ahead log (WAL) flushed to disk, replication |
+
+## The anomalies
+
+<Sequence title="Lost update (two read-modify-write transactions)"
+  participants={['Txn A', 'Database', 'Txn B']}
+  messages={[
+    'Txn A>Database: SELECT stock FROM items WHERE id=1 | reads 10',
+    'Txn B>Database: SELECT stock FROM items WHERE id=1 | also reads 10',
+    'Txn A>Database: UPDATE stock = 9 (sold 1)',
+    'Txn B>Database: UPDATE stock = 9 (sold 1) | overwrites A',
+    'note Database: 2 items sold, stock shows 9 instead of 8',
+  ]}
+/>
+
+| Anomaly | Example | Prevented at |
+|---|---|---|
+| Dirty read | see another txn's uncommitted change that later rolls back | Read Committed |
+| Non-repeatable read | same row read twice gives different values | Repeatable Read |
+| Phantom read | same range query returns new rows | Serializable (and MySQL's RR via gap locks) |
+| Lost update | concurrent read-modify-write overwrite | atomic updates, `SELECT ... FOR UPDATE`, optimistic locking, RR in Postgres detects it |
+| Write skew | two doctors both go off-call because each saw the other on call | Serializable or explicit locks |
+
+## Isolation levels
+
+| Level | Dirty read | Non-repeatable | Phantom | Notes |
+|---|---|---|---|---|
+| Read Uncommitted | possible | possible | possible | rarely used |
+| **Read Committed** | no | possible | possible | default in PostgreSQL, Oracle, SQL Server |
+| **Repeatable Read** | no | no | possible* | default in MySQL InnoDB (*gap locks block most phantoms); Postgres RR = snapshot isolation |
+| Serializable | no | no | no | strongest; Postgres SSI aborts conflicting txns, retry needed |
+
+## Fixing the lost update: three ways
+
+```sql
+-- title: 1. Atomic update (best when possible)
+UPDATE items SET stock = stock - 1 WHERE id = 1 AND stock >= 1;   -- check affected rows = 1
+```
+
+```sql
+-- title: 2. Pessimistic locking
+BEGIN;
+SELECT stock FROM items WHERE id = 1 FOR UPDATE;   -- others block until commit
+UPDATE items SET stock = 9 WHERE id = 1;
+COMMIT;
+```
+
+```sql
+-- title: 3. Optimistic locking with a version column (JPA @Version)
+UPDATE items SET stock = 9, version = version + 1 WHERE id = 1 AND version = 7;
+-- 0 rows updated => someone else changed it: reload and retry
+```
+
+<Callout type="think">
+Choose by contention: **atomic statements** whenever the logic fits in SQL; **optimistic** when conflicts are rare (most profile edits, most seats); **pessimistic** when conflicts are frequent and retries would waste work (a hot inventory row in a flash sale).
+</Callout>
+
+<Deep title="MVCC: how readers don't block writers" level="Advanced" open>
+With Multi-Version Concurrency Control, an update creates a **new version** of the row instead of overwriting it. Each transaction reads from a **snapshot**: the versions committed before it started (or before each statement, in Read Committed). Readers never block writers and vice versa. Old versions are cleaned up later (PostgreSQL VACUUM, InnoDB purge). Long-running transactions keep old versions alive and bloat storage.
+</Deep>
+
+<Deep title="Spring @Transactional gotchas" level="Practical">
+Default isolation is the database default (usually Read Committed). Rollback happens on unchecked exceptions only. Self-invocation bypasses the proxy (no transaction). Don't call external HTTP services inside a DB transaction: you hold locks and connections while waiting on the network. For multi-service consistency, see [Sagas and Outbox](/m/hld-concepts/distributed-transactions).
+</Deep>
+
+<QA q="Two users book the last seat at the same time with Read Committed. What happens?">
+With a naive SELECT then INSERT/UPDATE, both can succeed (lost update / write skew). Fix with a unique constraint on (show, seat), a conditional UPDATE checking the status, `SELECT ... FOR UPDATE`, or Serializable with retries.
+</QA>
+
+<Takeaways>
+- ACID; isolation is the knob that trades correctness for concurrency.
+- Know dirty reads, non-repeatable reads, phantoms, lost updates, write skew.
+- Fix races with atomic SQL, optimistic versions, or pessimistic locks.
+- MVCC lets reads and writes run without blocking each other.
+</Takeaways>

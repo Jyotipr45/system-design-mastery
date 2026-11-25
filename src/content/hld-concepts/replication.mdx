@@ -1,0 +1,65 @@
+<Callout type="tldr">
+Replication keeps **copies of data on multiple machines** for availability (survive failures), read scaling, and lower latency (copies near users). Three topologies: **single-leader** (simple, the default), **multi-leader** (writes in several regions, needs conflict resolution), **leaderless** (Dynamo-style quorums). The key trade-off is **synchronous** (no data loss, slower writes) vs **asynchronous** (fast, but **replication lag** and possible loss on failover).
+</Callout>
+
+## Single-leader replication
+
+<Flow title="Leader-follower" height={290}
+  nodes={[
+    { id: 'w', label: 'Writes', kind: 'client', x: 90, y: 90 },
+    { id: 'r', label: 'Reads', kind: 'client', x: 90, y: 220 },
+    { id: 'L', label: 'Leader', kind: 'db', x: 400, y: 90 },
+    { id: 'f1', label: 'Follower 1', kind: 'db', x: 700, y: 60, sub: 'sync' },
+    { id: 'f2', label: 'Follower 2', kind: 'db', x: 700, y: 160, sub: 'async' },
+    { id: 'f3', label: 'Follower 3', kind: 'db', x: 700, y: 260, sub: 'async, other region' },
+  ]}
+  edges={['w-L', 'L-f1:WAL stream', 'L-f2', 'L-f3', 'r~f2', 'r~f3']}
+  scenarios={[{ name: 'Write and read', steps: ['w>L: All writes go to the leader.', 'L>f1: Semi-synchronous: the leader waits for ONE follower to confirm, so committed data exists on two machines.', 'L>f2: Other followers replicate asynchronously (they may lag by milliseconds to seconds).', 'r>f2: Reads are spread over followers: scale reads, but they might be slightly stale.', '@L: If the leader dies, a follower is promoted (failover). Async followers may be missing the last writes.'] }]}
+/>
+
+## Sync vs async
+
+| | Synchronous | Asynchronous |
+|---|---|---|
+| Write latency | waits for replicas | fast |
+| Data loss on leader failure | none (for sync replicas) | last writes may be lost |
+| Availability | a slow replica blocks writes | unaffected by replica slowness |
+| Common setup | one sync + rest async (semi-sync) | most read replicas |
+
+## Topologies compared
+
+| | Single-leader | Multi-leader | Leaderless |
+|---|---|---|---|
+| Writes | one node | any leader (one per region) | any replica (quorum) |
+| Conflicts | none | yes: must resolve | yes: versions, read repair |
+| Use | most OLTP databases | multi-region active-active, offline clients, collaborative editing | Cassandra, DynamoDB, Riak |
+| Failover | promote a follower | other leaders keep working | no failover needed |
+
+<Callout type="think">
+Ask: **"Can I lose the last second of writes?"** (decides sync vs async), **"Where are writes coming from?"** (one region → single-leader; many regions writing the same data → multi-leader or leaderless), and **"Which reads must see the latest write?"** (route those to the leader).
+</Callout>
+
+## Replication lag problems and fixes
+
+| Problem | Fix |
+|---|---|
+| Read-your-writes (user doesn't see own update) | read from leader for N seconds after a write; or wait for replica position ≥ write LSN |
+| Monotonic reads (data "goes backwards") | pin each user to one replica |
+| Consistent prefix (answer before question) | keep causally related writes in the same partition |
+
+<Deep title="Failover is harder than it looks" level="Advanced" open>
+Detecting failure (timeouts: too short = false failovers, too long = downtime), choosing the most up-to-date follower, reconfiguring clients, and avoiding **split brain** (two nodes both believing they are leader) using fencing/epochs or a consensus system (Patroni + etcd for Postgres, MySQL Orchestrator, Raft-based databases). With async replication, acknowledged writes can be lost; with auto-increment ids, this can even cause id reuse bugs (a famous GitHub incident).
+</Deep>
+
+<Deep title="How replication is implemented" level="Advanced">
+- **Statement-based:** replay SQL (breaks with `NOW()`, random).
+- **WAL shipping / physical:** byte-level log (PostgreSQL streaming replication), same version required.
+- **Logical (row-based):** row change events (MySQL binlog row format, Postgres logical decoding). Powers **CDC** (Debezium) to stream changes into Kafka, caches and search indexes.
+</Deep>
+
+<Takeaways>
+- Replicate for availability, read scale and locality.
+- Single-leader by default; multi-leader/leaderless for multi-region writes.
+- Sync = no loss, slower; async = fast, lag and possible loss.
+- Handle lag with read-your-writes and monotonic reads.
+</Takeaways>

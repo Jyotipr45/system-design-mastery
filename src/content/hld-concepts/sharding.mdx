@@ -1,0 +1,66 @@
+<Callout type="tldr">
+**Sharding** (horizontal partitioning) splits data across multiple databases so each holds a subset, scaling **writes and storage** beyond one machine. Choose a **shard key** carefully: it must spread load evenly and keep common queries on one shard. Strategies: **range** (good for ranges, risk of hot spots), **hash** (even, no ranges), **directory** (flexible, extra lookup), and **consistent hashing** for easy rebalancing. Costs: cross-shard queries and transactions, resharding.
+</Callout>
+
+<Callout type="analogy">
+A library too big for one building: books A to F in building 1, G to M in building 2 (range). Or shelve by a hash of the title so each building gets an equal share (hash). Either way, a query like "all books by Kleppmann" now may need to visit every building.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Pick the shard key by answering: **(1) Which key appears in almost every query?** (user_id for a social app, tenant_id for SaaS, conversation_id for chat) **(2) Is it high-cardinality and evenly accessed?** **(3) Will any single value become huge or hot?** (a celebrity, a mega-tenant). A good key keeps a user's data together and spreads users evenly.
+</Callout>
+
+## Strategies
+
+<JavaFile path="hld/sharding/Demo.java" title="Sharding strategies, hot spots and salting" />
+
+| Strategy | How | Pros | Cons |
+|---|---|---|---|
+| Range | key ranges per shard (A-F, G-M) | range scans, simple | hot spots (sequential ids, timestamps) |
+| Hash | `hash(key) % N` | even spread | no range scans; changing N moves almost everything |
+| Consistent hashing | hash ring with virtual nodes | adding a shard moves ~1/N data | more complex |
+| Directory / lookup | table mapping key → shard | full control, move tenants individually | lookup service is critical and must be cached |
+| Geo | by region/country | data residency, locality | uneven sizes |
+
+## Problems you must mention
+
+| Problem | Solution |
+|---|---|
+| **Hot shard / hot key** | better key, salting (append 0-7 to hot keys), split the shard, cache |
+| **Cross-shard queries** | scatter-gather (slow), denormalise, secondary index service, search engine |
+| **Cross-shard transactions** | avoid by design (keep related data together), sagas, 2PC as a last resort |
+| **Resharding** | consistent hashing, many logical shards on few physical nodes, online migration with dual writes |
+| **Global unique ids** | [Snowflake](/m/hld-problems/unique-id-generator), UUIDs, per-shard ranges |
+| **Joins** | do in application, or co-locate (shard both tables by the same key) |
+
+<Flow title="Logical shards make resharding easy" height={290}
+  nodes={[
+    { id: 'app', label: 'App / router', kind: 'gateway', x: 110, y: 145, sub: 'shard = hash(user) % 1024' },
+    { id: 'm', label: 'Shard map', kind: 'db', x: 380, y: 50, sub: 'logical -> physical' },
+    { id: 'db1', label: 'DB node 1', kind: 'db', x: 680, y: 80, sub: 'logical 0..511' },
+    { id: 'db2', label: 'DB node 2', kind: 'db', x: 680, y: 210, sub: 'logical 512..1023' },
+    { id: 'db3', label: 'DB node 3 (new)', kind: 'db', x: 900, y: 145 },
+  ]}
+  edges={['app-m', 'app-db1', 'app-db2', 'db2~db3:move 768..1023']}
+  scenarios={[{ name: 'Add a node', steps: ['app>m: Keys hash to one of 1024 LOGICAL shards; a small map says which physical node hosts each.', 'app>db2: Today 2 nodes host 512 logical shards each.', 'db2>db3: Adding a node = moving whole logical shards (copy, catch up, flip the map). No key ever re-hashes.'] }]}
+/>
+
+<Deep title="Partitioning vs sharding vs replication" level="Beginner" open>
+- **Vertical partitioning:** split columns or tables (users table on one DB, orders on another), often along service boundaries.
+- **Horizontal partitioning / sharding:** split rows of the same table across machines.
+- **Replication:** copy the same data to several machines. In practice each shard is itself replicated (shard 1 has a leader and two followers).
+- PostgreSQL declarative partitioning splits a table within **one** server (helps maintenance and pruning, not write scale). Citus, Vitess (MySQL) and CockroachDB shard across servers.
+</Deep>
+
+<QA q="Shard key for a multi-tenant SaaS?">
+tenant_id: all of a tenant's data stays together, queries are single-shard. Watch for whale tenants: give them dedicated shards (directory-based mapping) or sub-shard them by tenant_id + entity id.
+</QA>
+
+<Takeaways>
+- Shard to scale writes and storage beyond one node.
+- The shard key decides everything: even, high-cardinality, query-aligned.
+- Hash for evenness, range for scans, directory for control.
+- Plan for hot keys, cross-shard queries and resharding up front.
+</Takeaways>

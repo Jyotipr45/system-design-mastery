@@ -1,0 +1,83 @@
+<Callout type="tldr">
+An index is a separate, sorted data structure that lets the database find rows **without scanning the whole table**. Most relational databases use **B+ trees** (great for reads and range queries); write-heavy stores use **LSM trees** (great for writes). Composite indexes follow the **leftmost prefix rule**; every index **speeds reads but slows writes** and costs space. Use `EXPLAIN` to verify.
+</Callout>
+
+<Callout type="analogy">
+A book's index at the back: "Kafka → pages 42, 97". Without it you read every page. With it you jump straight there. But every time the book gets a new chapter, the index must be updated too.
+</Callout>
+
+## B+ tree (most SQL indexes)
+
+<Flow title="Looking up id = 742 in a B+ tree" height={300}
+  nodes={[
+    { id: 'root', label: 'Root [500 | 1000]', kind: 'db', x: 470, y: 50 },
+    { id: 'n1', label: '[100|300]', kind: 'db', x: 180, y: 160 },
+    { id: 'n2', label: '[600|800]', kind: 'db', x: 470, y: 160 },
+    { id: 'n3', label: '[1200|1500]', kind: 'db', x: 760, y: 160 },
+    { id: 'leaf', label: 'Leaf 600..799', kind: 'storage', x: 470, y: 270, sub: 'row pointers, linked to next leaf' },
+  ]}
+  edges={['root-n1', 'root-n2', 'root-n3', 'n2-leaf']}
+  scenarios={[{ name: 'Find 742', steps: ['@root: 742 is between 500 and 1000: go to the middle child. Each node is one disk page with hundreds of keys.', 'root>n2: 742 is between 600 and 800: follow that pointer.', 'n2>leaf: The leaf holds the key and the row location. 3 to 4 page reads even for a billion rows (high fan-out).', '@leaf: Leaves are linked, so a range scan (BETWEEN 742 AND 760) just walks sideways.'] }]}
+/>
+
+## B+ tree vs LSM tree
+
+| | B+ tree | LSM tree |
+|---|---|---|
+| Write | update pages in place (random I/O) | append to memtable + WAL, flush sorted files (sequential I/O) |
+| Read | O(log n) page reads, predictable | may check several SSTables (Bloom filters help) |
+| Range scan | excellent | good |
+| Write amplification | moderate | compaction rewrites data repeatedly |
+| Used in | PostgreSQL, MySQL InnoDB, Oracle | Cassandra, RocksDB, LevelDB, HBase, ScyllaDB |
+| Best for | read-heavy, transactional | write-heavy, append-mostly |
+
+## Composite indexes and the leftmost prefix rule
+
+Index on `(country, city, created_at)`:
+
+| Query | Uses the index? |
+|---|---|
+| `WHERE country = 'IN'` | yes (leftmost column) |
+| `WHERE country = 'IN' AND city = 'Pune'` | yes |
+| `WHERE country = 'IN' AND city = 'Pune' ORDER BY created_at DESC` | yes, including the sort |
+| `WHERE city = 'Pune'` | **no** (skips the first column) |
+| `WHERE country = 'IN' AND created_at > ...` | partially (country only, then filter) |
+
+<Callout type="think">
+Design indexes from your **actual queries**: equality columns first, then range/sort columns. Ask: *"Is this column selective?"* (an index on `gender` rarely helps), *"Can the index cover the query?"* (include the selected columns so the table isn't touched), and *"What does each extra index cost on writes?"*
+</Callout>
+
+## Index types worth knowing
+
+- **Clustered** (InnoDB primary key): the table rows are stored in the index order. One per table.
+- **Secondary / non-clustered:** separate structure pointing to rows (or to the primary key).
+- **Covering index:** contains all columns a query needs (index-only scan).
+- **Unique index:** enforces uniqueness (usernames, idempotency keys).
+- **Hash index:** equality only, no ranges.
+- **Partial index:** `WHERE status = 'ACTIVE'` only.
+- **GIN / full-text / GiST:** arrays, JSON, text search, geospatial ranges.
+
+<Deep title="Reading a query plan" level="Intermediate" open>
+
+```sql
+EXPLAIN ANALYZE
+SELECT id, total FROM orders
+WHERE customer_id = 42 AND created_at > now() - interval '30 days'
+ORDER BY created_at DESC LIMIT 20;
+```
+Look for `Seq Scan` on large tables (missing index), the estimated vs actual rows (stale statistics), sorts that spill to disk, and whether an `Index Only Scan` is possible with a covering index on `(customer_id, created_at DESC) INCLUDE (total)`.
+</Deep>
+
+<Deep title="Inside an LSM tree" level="Advanced">
+Writes go to a write-ahead log and an in-memory sorted **memtable**. When full, it's flushed as an immutable sorted file (**SSTable**). Reads check the memtable then SSTables from newest to oldest, using per-file **Bloom filters** to skip files that can't contain the key. Background **compaction** merges SSTables and drops overwritten/deleted (tombstoned) values. Trade-off triangle: read vs write vs space amplification.
+</Deep>
+
+<QA q="Why not index every column?">
+Each index slows every insert/update/delete (it must be maintained), uses memory and disk, and the optimiser may still not use it. Index for real query patterns and drop unused indexes.
+</QA>
+
+<Takeaways>
+- Indexes avoid full scans; B+ trees for reads, LSM for writes.
+- Composite index: leftmost prefix; equality then range/sort.
+- Every index costs write speed and space; verify with EXPLAIN.
+</Takeaways>
