@@ -1,0 +1,49 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+html.light { color-scheme: light; }
+
+body { @apply bg-ink-950 text-slate-300 antialiased; }
+html.light body { @apply bg-slate-50 text-slate-700; }
+
+::selection { background: rgba(129, 140, 248, 0.35); }
+
+.scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #2a3550; border-radius: 8px; }
+.scroll-thin::-webkit-scrollbar-track { background: transparent; }
+
+.grid-bg {
+  background-image: linear-gradient(rgba(148,163,184,0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148,163,184,0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* highlight.js theme tuned for the site */
+.hljs { color: #c9d1e9; background: transparent; }
+.hljs-keyword, .hljs-meta .hljs-keyword, .hljs-selector-tag { color: #c792ea; }
+.hljs-built_in, .hljs-type, .hljs-title.class_ { color: #ffcb6b; }
+.hljs-title.function_, .hljs-title { color: #82aaff; }
+.hljs-string, .hljs-regexp, .hljs-addition { color: #c3e88d; }
+.hljs-number, .hljs-literal { color: #f78c6c; }
+.hljs-comment, .hljs-quote { color: #6b7a99; font-style: italic; }
+.hljs-meta, .hljs-annotation { color: #89ddff; }
+.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-params { color: #f07178; }
+.hljs-symbol, .hljs-bullet, .hljs-link { color: #89ddff; }
+.hljs-section { color: #82aaff; font-weight: 600; }
+.hljs-deletion { color: #ff5370; }
+
+/* Light theme overrides */
+html.light .bg-ink-950 { background-color: #f8fafc; }
+html.light .bg-ink-900 { background-color: #ffffff; }
+html.light .bg-ink-850 { background-color: #f1f5f9; }
+html.light .bg-ink-800 { background-color: #e9eef6; }
+html.light .border-ink-700, html.light .border-ink-600 { border-color: #dbe3ef; }
+html.light .text-slate-100, html.light .text-white { color: #0f172a; }
+html.light .text-slate-200 { color: #1e293b; }
+html.light .text-slate-300 { color: #334155; }
+html.light .text-slate-400 { color: #475569; }
+html.light pre.code-surface, html.light .code-surface { background-color: #0b0f19; color: #c9d1e9; }
+html.light .code-surface .text-slate-300 { color: #cbd5e1; }
+html.light .code-surface .text-slate-400 { color: #94a3b8; }

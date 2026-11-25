@@ -1,0 +1,9 @@
+node_modules
+dist
+java/out
+.env
+.env.*
+*.log
+.DS_Store
+.vscode
+.idea

@@ -1,0 +1,113 @@
+<Callout type="tldr">
+**LLD** (Low Level Design) is about designing **classes and code** for one application: Parking Lot, Splitwise, an LRU cache. **HLD** (High Level Design) is about designing **a whole system of services, databases and queues** that serves millions of users: YouTube, WhatsApp, Uber. This course teaches both, in order, and every lesson shows you *how to think*, not just the final answer.
+</Callout>
+
+## What you will be able to do
+
+By the end of this course you should be able to walk into any LLD round (also called a **machine coding round**) or HLD round and:
+
+- Ask the **right clarifying questions** in the first 5 minutes instead of jumping into code.
+- Turn a vague problem like "design a parking lot" into **entities, relationships and responsibilities**.
+- Pick the **right design pattern** because you recognise the *problem shape*, not because you memorised a list.
+- Write **clean, extensible, thread-safe Java** that an interviewer would happily merge.
+- Draw an HLD architecture, **estimate** load, choose databases and caches, and defend every trade-off.
+- Survive the **deep-dive questions** ("what if your cache goes down?") that decide senior vs junior offers.
+
+## LLD vs HLD in one picture
+
+<Flow title="Where each round zooms in" height={300}
+  nodes={[
+    { id: 'u', label: 'Users', kind: 'user', x: 90, y: 150 },
+    { id: 'lb', label: 'Load Balancer', kind: 'lb', x: 280, y: 150, sub: 'HLD' },
+    { id: 's', label: 'Booking Svc', kind: 'service', x: 480, y: 150, sub: 'LLD lives inside' },
+    { id: 'c', label: 'Redis', kind: 'cache', x: 690, y: 60, sub: 'HLD' },
+    { id: 'q', label: 'Kafka', kind: 'queue', x: 690, y: 150, sub: 'HLD' },
+    { id: 'd', label: 'Postgres', kind: 'db', x: 690, y: 240, sub: 'HLD' },
+    { id: 'n', label: 'Notifier', kind: 'notify', x: 890, y: 150 },
+  ]}
+  edges={['u-lb:HTTPS', 'lb-s', 's-c', 's-q:events', 's-d:SQL', 'q-n']}
+  scenarios={[{ name: 'A booking request', steps: [
+    'u>lb: A user taps "Book seat". The request reaches the load balancer (HLD decides how many servers, which LB algorithm).',
+    'lb>s: The LB forwards it to one Booking Service instance.',
+    '@s: INSIDE this box is LLD: classes like Show, Seat, SeatLock, BookingService, PricingStrategy. This is what a machine coding round asks you to build.',
+    's>c: Check seat availability in the cache (HLD: caching strategy).',
+    's>d: Write the booking in a transaction (HLD: SQL vs NoSQL, isolation levels).',
+    's>q>n: Publish BookingConfirmed; the notifier sends SMS (HLD: async messaging).',
+  ] }]}
+/>
+
+<Cards>
+<Card title="LLD: Low Level Design" icon="🧩">
+Scope is **one codebase**. You design classes, interfaces, relationships and patterns, then usually **write working code** in 60 to 90 minutes. Judged on: correctness, extensibility (can I add a new vehicle type without editing 10 files?), readability, SOLID, and thread safety.
+</Card>
+<Card title="HLD: High Level Design" icon="🌐">
+Scope is **many machines**. You draw services, databases, caches and queues, and you talk numbers. Judged on: requirements, estimates, data model, scalability, availability, and how well you reason about **trade-offs**. Very little code, lots of thinking out loud.
+</Card>
+</Cards>
+
+## How every lesson is structured
+
+Every lesson follows the same rhythm so you always know where you are:
+
+<Steps>
+<Step title="TL;DR">The one paragraph answer. If you only have 30 seconds, read this.</Step>
+<Step title="Real life analogy">The beginner friendly mental picture. Senior engineers can skip it, beginners should not.</Step>
+<Step title="How to think">The questions you ask yourself the moment you hear the problem. This is the most important part of the course.</Step>
+<Step title="Core explanation and visuals">The concept, with animated diagrams you can play step by step. Press the play buttons.</Step>
+<Step title="Code">Bad code first (so you can feel the pain), then good code. All Java code lives in the `java/` folder and actually compiles and runs.</Step>
+<Step title="Go deeper (expandable)">Advanced details, edge cases, internals and senior-level nuance. Collapsed by default so beginners are not overwhelmed. Use **Expand all** at the top of a lesson to open everything.</Step>
+<Step title="Interview Q&A and takeaways">The follow up questions interviewers actually ask, with model answers.</Step>
+</Steps>
+
+## Callouts you will see
+
+<Callout type="think">Purple boxes tell you **what to ask yourself**. Read them twice.</Callout>
+<Callout type="analogy">Cyan boxes give a real life picture of an abstract idea.</Callout>
+<Callout type="interview">Red boxes tell you exactly what to say (and not say) in an interview.</Callout>
+<Callout type="warn">Amber boxes are common mistakes and traps.</Callout>
+<Callout type="senior">Pink boxes are the nuance that makes an answer sound senior.</Callout>
+
+## Running the project and the Java code
+
+The website and the Java code live in the same repository:
+
+```bash
+// title: Terminal
+# 1. Install website dependencies (needs Node.js 18+)
+npm install
+
+# 2. Start the learning site at http://localhost:5173
+npm run dev
+
+# 3. List every runnable Java demo (needs JDK 17+ on PATH)
+npm run java
+
+# 4. Run one demo, for example the parking lot
+npm run java lld/parkinglot
+
+# 5. Compile and run every demo, prints PASS/FAIL for each
+npm run java:all
+```
+
+Every Java example in the lessons is loaded **directly from the `java/src` folder**, so what you read on the site is exactly what compiles. Open the `java/` folder in IntelliJ IDEA or VS Code to step through the code with a debugger, which is the best way to learn LLD.
+
+<Callout type="tip" title="The best way to use the code">
+Do not just read the solution. For every LLD problem: read the requirements, **close the code**, spend 30 to 45 minutes designing and coding it yourself, and only then compare. The comparison is where the learning happens.
+</Callout>
+
+## Levels
+
+Each lesson has a badge: **Beginner** (start here even if you have experience, the basics are where interviewers catch people), **Intermediate** (what an SDE-1 to SDE-2 must know cold), and **Advanced** (senior and staff level depth). Inside a lesson, the expandable **Go deeper** sections are where the advanced content lives.
+
+## Suggested order
+
+1. Read [The Thinking Framework](/m/start/thinking-framework) first. Everything else plugs into it.
+2. Follow the [8 Week Roadmap](/m/start/roadmap), or go module by module from the sidebar.
+3. Mark lessons complete as you go. Progress is saved in your browser.
+
+<Takeaways>
+- LLD = classes and code inside one service. HLD = services, data and traffic across many machines.
+- Every lesson: TL;DR, analogy, how to think, visuals, code, deep dive, interview Q&A.
+- All Java code is real and runnable with `npm run java <folder>`.
+- Practise before peeking. Design first, then compare.
+</Takeaways>
