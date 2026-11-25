@@ -1,0 +1,66 @@
+<Callout type="tldr">
+Some work must be done by **exactly one node** at a time: the database primary, the job scheduler, the partition owner. **Leader election** picks that node and replaces it when it fails. Simple algorithms (Bully) don't survive network partitions; production systems use **consensus** (**Raft**, Paxos, ZAB) or a coordination service (etcd, ZooKeeper, Consul) with **leases** and **fencing tokens** so an old leader that wakes up can't cause damage.
+</Callout>
+
+<Callout type="analogy">
+A class elects a monitor. If the monitor is absent, a new election happens. The danger: the old monitor walks back in, not knowing they were replaced, and starts giving orders. Fencing tokens are like a numbered badge: the teacher only accepts instructions from the highest badge number.
+</Callout>
+
+## Raft in one diagram
+
+<StateMachine title="Raft node roles" height={300}
+  states={[
+    { id: 'F', label: 'FOLLOWER', x: 140, y: 150, initial: true },
+    { id: 'C', label: 'CANDIDATE', x: 460, y: 60 },
+    { id: 'L', label: 'LEADER', x: 780, y: 150, color: '#34d399' },
+  ]}
+  transitions={['F>C: election timeout (no heartbeat)', 'C>C: split vote, new term', 'C>L: wins majority of votes', 'C>F: sees higher term / other leader', 'L>F: sees higher term']}
+/>
+
+<Steps>
+<Step title="Terms">Time is divided into numbered terms. Each term has at most one leader.</Step>
+<Step title="Heartbeats">The leader sends regular heartbeats (AppendEntries). Followers that hear nothing for a randomised timeout (150 to 300 ms) become candidates.</Step>
+<Step title="Voting">A candidate increments the term, votes for itself, and asks others. Each node votes once per term, only for candidates whose log is at least as up to date. A **majority** wins.</Step>
+<Step title="Log replication">Clients write to the leader; an entry is committed once a majority stored it. That's why a 5-node cluster survives 2 failures.</Step>
+<Step title="Safety">A partitioned old leader can't commit (no majority), and its term is stale, so it steps down when it reconnects.</Step>
+</Steps>
+
+## Leases and fencing tokens
+
+<Sequence title="Why you need fencing"
+  participants={['Node A (old leader)', 'Lock service', 'Node B', 'Storage']}
+  messages={[
+    'Node A (old leader)>Lock service: acquire lease (token 33)',
+    'note Node A (old leader): long GC pause... lease expires',
+    'Node B>Lock service: acquire lease (token 34)',
+    'Node B>Storage: write with token 34',
+    'Node A (old leader)>Storage: wakes up, writes with token 33',
+    'Storage-->Node A (old leader): REJECTED: token 33 < 34 already seen',
+  ]}
+/>
+
+<Callout type="think">
+In a design, ask: **"What breaks if two nodes act as leader at once?"** If the answer is "duplicate emails", idempotency may be enough. If it's "corrupted data or double charges", use a CP coordination service and pass **fencing tokens** to the resource being protected.
+</Callout>
+
+| Approach | Notes |
+|---|---|
+| Bully / ring algorithms | textbook; assume reliable failure detection; unsafe under partitions |
+| Raft / Paxos / ZAB | majority quorum, terms; used inside etcd, Consul, ZooKeeper, Kafka KRaft, CockroachDB |
+| Lease in etcd/ZooKeeper | ephemeral node or lease key; whoever holds it is leader; watch for changes |
+| Kubernetes `Lease` objects | controllers (and Spring Cloud K8s leader election) use them |
+| Database row lock / advisory lock | simple for small jobs (ShedLock) |
+
+<Deep title="Odd cluster sizes" level="Intermediate" open>
+Majority of 3 = 2 (tolerates 1 failure); of 4 = 3 (still tolerates 1); of 5 = 3 (tolerates 2). Even sizes add cost without extra tolerance and make split votes likelier, so consensus clusters are 3 or 5 nodes (rarely 7). They are kept small because every write needs a majority round trip.
+</Deep>
+
+<QA q="How does Kafka elect partition leaders?">
+A controller (now via KRaft, Kafka's own Raft quorum; previously ZooKeeper) chooses partition leaders from the in-sync replica set and bumps a leader epoch; followers and clients use the epoch to reject stale leaders.
+</QA>
+
+<Takeaways>
+- Single-writer roles need elections and safe failover.
+- Raft: terms, randomised timeouts, majority votes, majority commits.
+- Leases + fencing tokens stop zombie leaders.
+</Takeaways>

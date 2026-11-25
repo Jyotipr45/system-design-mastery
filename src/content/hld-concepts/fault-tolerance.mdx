@@ -1,0 +1,77 @@
+<Callout type="tldr">
+Remote calls fail and, worse, get **slow**. Every network call needs a **timeout**. Transient failures get **retries with exponential backoff and jitter** (only for idempotent operations, with a retry budget). Persistent failures trip a **circuit breaker** so you fail fast and give the dependency room to recover. **Bulkheads** isolate resources per dependency so one slow service can't exhaust all threads. Always have a **fallback**.
+</Callout>
+
+<Callout type="analogy">
+A house's electrical circuit breaker cuts power when there's a fault, to stop a fire; after a while you test it again. Bulkheads are the sealed compartments of a ship: one flooded room doesn't sink the whole ship.
+</Callout>
+
+## Circuit breaker states
+
+<StateMachine title="Circuit breaker" height={290}
+  states={[
+    { id: 'CLOSED', x: 140, y: 150, initial: true, color: '#34d399' },
+    { id: 'OPEN', x: 460, y: 60, color: '#f87171' },
+    { id: 'HALF_OPEN', label: 'HALF OPEN', x: 780, y: 150, color: '#f59e0b' },
+  ]}
+  transitions={['CLOSED>CLOSED: success / few failures', 'CLOSED>OPEN: failure rate over threshold', 'OPEN>HALF_OPEN: wait duration elapsed', 'HALF_OPEN>CLOSED: trial calls succeed', 'HALF_OPEN>OPEN: trial call fails']}
+/>
+
+<JavaFile path="hld/resilience/Demo.java" title="Circuit breaker, backoff with jitter and bulkhead" />
+
+## The toolkit
+
+| Pattern | Protects against | Key settings |
+|---|---|---|
+| **Timeout** | hanging calls holding threads forever | connect + read timeouts; total deadline propagated downstream |
+| **Retry** | transient blips | max attempts (2 to 3), only idempotent ops, retry budget (e.g. ≤10% extra load) |
+| **Exponential backoff + jitter** | synchronised retry storms | `sleep = random(0, min(cap, base * 2^attempt))` |
+| **Circuit breaker** | hammering a failing dependency | failure-rate threshold, open duration, half-open trial count |
+| **Bulkhead** | one dependency exhausting shared threads/connections | separate pools or semaphores per dependency |
+| **Fallback** | user-facing failure | cached value, default, degraded feature, queue for later |
+| **Load shedding** | overload | drop low-priority requests early with 503 |
+
+<Callout type="think">
+For every arrow in your architecture ask four questions: **What is the timeout? Is it safe to retry? What happens when this dependency is down for 10 minutes? Can its slowness consume my resources?** Then answer with timeout + retry policy + breaker + bulkhead + fallback.
+</Callout>
+
+<Callout type="warn" title="Retries can take you down">
+If 3 layers each retry 3 times, one user request can become 27 calls to the bottom service during an incident: a **retry storm**. Retry at one layer only (usually the edge or the caller closest to the failure), cap attempts, use jitter, and respect `Retry-After`.
+</Callout>
+
+<Deep title="Resilience4j in Spring Boot" level="Practical" open>
+
+```java
+@CircuitBreaker(name = "inventory", fallbackMethod = "cachedStock")
+@Retry(name = "inventory")
+@Bulkhead(name = "inventory", type = Bulkhead.Type.SEMAPHORE)
+@TimeLimiter(name = "inventory")
+public CompletableFuture<Stock> stock(String sku) { return client.getStock(sku); }
+
+CompletableFuture<Stock> cachedStock(String sku, Throwable t) { return completedFuture(cache.get(sku)); }
+```
+
+```yaml
+resilience4j.circuitbreaker.instances.inventory:
+  failure-rate-threshold: 50
+  sliding-window-size: 20
+  wait-duration-in-open-state: 10s
+  permitted-number-of-calls-in-half-open-state: 3
+resilience4j.retry.instances.inventory:
+  max-attempts: 3
+  wait-duration: 100ms
+  enable-exponential-backoff: true
+  enable-randomized-wait: true
+```
+Order of decoration matters (Retry outside CircuitBreaker means each retry is counted by the breaker).
+</Deep>
+
+<Deep title="Timeouts must shrink as you go deeper" level="Advanced">
+If the user-facing deadline is 2 s, the gateway can't give a downstream 5 s. Propagate a **deadline** (gRPC does this natively) and have each hop use the remaining budget minus its own work. Otherwise you do work nobody is waiting for anymore.
+</Deep>
+
+<Takeaways>
+- Every remote call: timeout, bounded retries with jitter, breaker, bulkhead, fallback.
+- Retry only idempotent operations, at one layer, with a budget.
+- Slow is worse than down; isolate it.
+</Takeaways>

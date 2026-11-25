@@ -1,0 +1,68 @@
+<Callout type="tldr">
+**Observability** = being able to answer "what is wrong and why?" from the outside. Three pillars: **metrics** (cheap numbers over time: rates, latencies, saturation), **logs** (detailed events, structured JSON with request ids), and **traces** (one request's path across services with timings). Monitor with **RED** (Rate, Errors, Duration) for services and **USE** (Utilisation, Saturation, Errors) for resources; alert on **SLO burn**, not on every blip.
+</Callout>
+
+## The three pillars
+
+| | Metrics | Logs | Traces |
+|---|---|---|---|
+| What | numeric time series | discrete events with context | a request's span tree across services |
+| Cost | low (aggregated) | high (volume) | medium (sampled) |
+| Answers | "is something wrong? how much?" | "what exactly happened?" | "where did the time go?" |
+| Tools | Prometheus, Micrometer, Datadog, Grafana | ELK/OpenSearch, Loki, CloudWatch | OpenTelemetry, Jaeger, Zipkin, Tempo |
+
+<Flow title="A trace across services" height={290}
+  nodes={[
+    { id: 'gw', label: 'Gateway', kind: 'gateway', x: 110, y: 145, sub: 'span: 420ms' },
+    { id: 'o', label: 'Order svc', kind: 'service', x: 340, y: 145, sub: 'span: 400ms' },
+    { id: 'i', label: 'Inventory', kind: 'service', x: 600, y: 60, sub: 'span: 20ms' },
+    { id: 'p', label: 'Payment', kind: 'service', x: 600, y: 230, sub: 'span: 350ms' },
+    { id: 'psp', label: 'PSP', kind: 'external', x: 860, y: 230, sub: 'span: 330ms' },
+  ]}
+  edges={['gw-o', 'o-i', 'o-p', 'p-psp']}
+  scenarios={[{ name: 'Find the slow part', steps: ['gw>o: The gateway starts trace abc123 and passes traceparent headers downstream.', 'o>i: Inventory span: 20 ms. Not the problem.', 'o>p>psp: Payment span 350 ms, of which the external PSP call is 330 ms. Found it, in one view.'] }]}
+/>
+
+## What to measure
+
+<Cards>
+<Card title="RED (per service/endpoint)" icon="🔴">
+**Rate** (requests/s), **Errors** (failed/s or %), **Duration** (latency percentiles p50, p95, p99). The user's view.
+</Card>
+<Card title="USE (per resource)" icon="🟡">
+**Utilisation** (% busy), **Saturation** (queue length, thread pool waits), **Errors**. For CPU, memory, disks, connection pools, Kafka consumer lag.
+</Card>
+<Card title="Four golden signals (Google SRE)" icon="⭐">
+Latency, traffic, errors, saturation.
+</Card>
+<Card title="Business metrics" icon="💰">
+Orders/min, payment success rate, sign-ups. Often the first to reveal a bug no technical metric shows.
+</Card>
+</Cards>
+
+<Callout type="warn" title="Averages lie">
+A 50 ms average can hide a p99 of 3 s that hits your most active users (who make the most requests). Alert and design on **percentiles**, and remember percentiles can't be averaged across servers: aggregate histograms instead.
+</Callout>
+
+## Logging that helps at 3 a.m.
+
+- **Structured JSON** with consistent fields: timestamp, level, service, traceId, userId (or hashed), message, error.
+- **Correlation:** put the trace/request id in every log line (MDC), see the [Logger LLD](/m/lld/logger).
+- **Levels** used meaningfully; no secrets or full card numbers in logs.
+- Sample noisy debug logs; keep error logs complete.
+
+## Alerting
+
+- Alert on **symptoms users feel** (SLO burn: error rate or latency over budget), not on every CPU spike.
+- **Multi-window burn-rate alerts:** page if you'd exhaust the monthly error budget in hours; ticket if in days.
+- Every alert links to a dashboard and a **runbook**; noisy alerts get fixed or deleted.
+
+<Deep title="Instrumenting a Spring Boot service" level="Practical" open>
+Spring Boot Actuator + Micrometer expose `/actuator/prometheus` with HTTP server metrics (`http_server_requests_seconds` histograms), JVM, pools and Kafka metrics. Add custom counters/timers for business events. Micrometer Tracing (or the OpenTelemetry Java agent) propagates trace context across RestClient/WebClient/Kafka and puts traceId into the logging MDC automatically.
+</Deep>
+
+<Takeaways>
+- Metrics to detect, logs to explain, traces to locate.
+- RED for services, USE for resources; percentiles not averages.
+- Correlate everything with a trace id; alert on SLO burn with runbooks.
+</Takeaways>

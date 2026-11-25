@@ -1,0 +1,64 @@
+<Callout type="tldr">
+A distributed lock ensures only one process across many machines does something at a time (charge a subscription, run a cron job, edit a document). Simple version: Redis `SET key value NX PX 30000` + compare-and-delete on release. But locks can **expire while the holder is still working** (GC pause, network delay), so for correctness you need **fencing tokens** checked by the resource, or a **CP store** (ZooKeeper, etcd). Often the better design is to **avoid the lock** with idempotency or conditional writes.
+</Callout>
+
+## Redis lock done right
+
+```lua
+-- title: Acquire (one atomic command) and safe release (Lua)
+-- acquire:  SET lock:invoice:42 <random-uuid> NX PX 30000
+-- release (only if we still own it):
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("DEL", KEYS[1])
+else
+  return 0
+end
+```
+
+| Mistake | Consequence |
+|---|---|
+| `SETNX` then `EXPIRE` as two commands | crash in between = lock held forever |
+| No TTL | holder dies = deadlock |
+| `DEL` without checking the value | you delete someone else's lock after yours expired |
+| TTL shorter than the work, no renewal | two holders at once |
+| Trusting a lock for correctness without fencing | split-brain writes during pauses |
+
+<Sequence title="Lock expires while the holder is paused"
+  participants={['Worker A', 'Redis', 'Worker B', 'Database']}
+  messages={[
+    'Worker A>Redis: SET lock NX PX 30000 -> OK',
+    'note Worker A: stop-the-world GC for 40 seconds',
+    'Redis-->Redis: lock expires after 30s',
+    'Worker B>Redis: SET lock NX -> OK',
+    'Worker B>Database: update balance',
+    'Worker A>Database: wakes up, updates balance too! | both "hold" the lock',
+    'note Database: fix: fencing token (monotonic number) checked by the database',
+  ]}
+/>
+
+## Options compared
+
+| Option | Safety | Notes |
+|---|---|---|
+| Single Redis node lock | efficiency-grade | fine to avoid duplicate work; not for correctness |
+| **Redlock** (5 independent Redis nodes, majority) | debated | Kleppmann vs antirez debate: depends on timing assumptions; add fencing anyway |
+| ZooKeeper ephemeral sequential nodes / etcd leases | stronger (CP) | session-based, watch for release, zxid/revision usable as fencing token |
+| Database (`SELECT ... FOR UPDATE`, advisory locks, unique row) | strong within one DB | simplest when the data is in that DB anyway |
+
+<Callout type="think">
+Ask first: **"Is the lock for efficiency or for correctness?"** Efficiency (avoid two workers doing the same job) → a Redis lock with TTL is fine, duplicates are merely wasteful. Correctness (never double-charge) → push the guarantee into the data layer: unique constraints, conditional updates, idempotency keys, or fencing tokens.
+</Callout>
+
+<Deep title="Alternatives to locking" level="Advanced" open>
+- **Conditional writes / optimistic concurrency:** `UPDATE ... WHERE version = 7`; DynamoDB `ConditionExpression`.
+- **Single-writer by partition:** route all operations for an entity to one consumer (Kafka partition by key). No lock needed.
+- **Idempotency keys:** make duplicates harmless.
+- **Queues with exactly one consumer group member per partition.**
+These are usually simpler and more robust than distributed locks.
+</Deep>
+
+<Takeaways>
+- `SET NX PX` + random value + compare-and-delete.
+- Locks can expire under you; use fencing tokens for correctness.
+- Prefer conditional writes, partitioned single writers and idempotency.
+</Takeaways>

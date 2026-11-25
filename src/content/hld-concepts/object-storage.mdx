@@ -1,0 +1,50 @@
+<Callout type="tldr">
+Object storage (S3, GCS, Azure Blob) stores **immutable blobs addressed by key** in a flat namespace, with extreme durability (11 nines), virtually unlimited scale and low cost. Use it for images, video, backups, logs and data lakes; keep only **metadata and keys** in your database. Upload/download directly with **pre-signed URLs**, use **multipart upload** for big files, and put a **CDN** in front for reads.
+</Callout>
+
+## Block vs file vs object
+
+| | Block storage | File storage | Object storage |
+|---|---|---|---|
+| Abstraction | raw disk blocks | files and folders, POSIX | key → object + metadata |
+| Access | mounted by one server | shared mount (NFS/SMB) | HTTP API |
+| Latency | lowest | low | higher (tens of ms) |
+| Scale | one volume | limited | practically unlimited |
+| Examples | EBS, local SSD | EFS, NFS | S3, GCS, MinIO |
+| Use for | databases, OS disks | shared config, legacy apps | media, backups, static sites, data lakes |
+
+## Upload with a pre-signed URL
+
+<Sequence title="Client uploads a profile photo without passing bytes through your servers"
+  participants={['Client', 'API', 'S3', 'Processing']}
+  messages={[
+    'Client>API: POST /uploads {filename, size, type}',
+    'API>API: auth check, create object key users/42/avatar-<uuid>.jpg',
+    'API-->Client: pre-signed PUT URL (valid 5 min, size/type locked)',
+    'Client>S3: PUT bytes directly to S3 | app servers never touch the file',
+    'S3>Processing: event: ObjectCreated | resize, scan, generate thumbnails',
+    'Processing>API: mark upload complete, save key in DB',
+  ]}
+/>
+
+<Callout type="think">
+For any file feature ask: **"Must the bytes go through my app servers?"** Usually not. Pre-signed URLs offload bandwidth and CPU; events (S3 → SQS/Lambda) trigger processing. Then ask **"Who reads it and from where?"** → CDN with signed URLs for private content.
+</Callout>
+
+## Features to mention
+
+- **Multipart upload:** split large files into parts (5 MB to 5 GB), upload in parallel, retry failed parts, resume.
+- **Storage classes / lifecycle rules:** hot (Standard) → infrequent access → archive (Glacier) automatically by age.
+- **Versioning** protects against overwrites/deletes; **object lock** for compliance.
+- **Consistency:** S3 now offers strong read-after-write consistency for PUTs and lists.
+- **Durability** via erasure coding across devices and availability zones.
+
+<Deep title="How object stores achieve 11 nines" level="Advanced" open>
+Objects are split into chunks and protected with **erasure coding** (e.g. 10 data + 4 parity fragments spread over many disks and zones: any 10 of 14 reconstruct the object) instead of 3 full copies, which saves ~50% storage for similar durability. A metadata service maps keys to fragment locations; background scrubbing detects and repairs bit rot. See [Google Drive design](/m/hld-problems/google-drive) for chunking and dedup on top.
+</Deep>
+
+<Takeaways>
+- Object storage for blobs; DB for metadata and keys.
+- Pre-signed URLs and multipart uploads; events trigger processing.
+- CDN in front, lifecycle rules for cost.
+</Takeaways>

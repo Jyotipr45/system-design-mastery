@@ -1,0 +1,59 @@
+<Callout type="tldr">
+For real-time updates the server must **push** data. Options from simplest to most capable: **short polling** (ask every few seconds), **long polling** (server holds the request until data arrives), **Server-Sent Events** (one-way server → client stream over HTTP), and **WebSockets** (full-duplex, persistent connection). Scaling them means managing **millions of long-lived connections**: connection gateways, a **pub/sub backbone** to route messages, heartbeats and reconnection.
+</Callout>
+
+## Compare the options
+
+| | Short polling | Long polling | SSE | WebSocket |
+|---|---|---|---|---|
+| Direction | client pulls | client pulls, server delays reply | server → client | both ways |
+| Latency | up to the interval | low | low | lowest |
+| Overhead | many empty requests | a request per message | one HTTP stream | one TCP connection, tiny frames |
+| Proxies/firewalls | trivial | easy | easy (plain HTTP) | usually fine, sometimes blocked |
+| Reconnect | n/a | manual | **built in** (`Last-Event-ID`) | manual |
+| Use for | rare updates, simplicity | fallback | notifications, live scores, stock tickers, LLM token streaming | chat, multiplayer games, collaborative editing |
+
+<Callout type="think">
+Ask: **"Does the client need to send frequent messages too?"** No → SSE (simpler, HTTP-native, auto-reconnect). Yes, with low latency → WebSocket. **"How often do updates happen?"** Rarely → polling might be fine and much cheaper to operate.
+</Callout>
+
+## Scaling WebSockets
+
+<Flow title="Routing a chat message to the right connection" height={330}
+  nodes={[
+    { id: 'a', label: 'Asha', kind: 'mobile', x: 80, y: 80 },
+    { id: 'b', label: 'Ravi', kind: 'mobile', x: 80, y: 260 },
+    { id: 'lb', label: 'L4 LB', kind: 'lb', x: 260, y: 170 },
+    { id: 'g1', label: 'WS gateway 1', kind: 'server', x: 470, y: 80, sub: 'holds Asha' },
+    { id: 'g2', label: 'WS gateway 2', kind: 'server', x: 470, y: 260, sub: 'holds Ravi' },
+    { id: 'reg', label: 'Presence / routing', kind: 'cache', x: 720, y: 60, sub: 'user -> gateway' },
+    { id: 'bus', label: 'Pub/Sub', kind: 'stream', x: 720, y: 260, sub: 'Redis / Kafka' },
+  ]}
+  edges={['a-lb', 'b-lb', 'lb-g1', 'lb-g2', 'g1-reg', 'g2-reg', 'g1-bus', 'g2-bus']}
+  scenarios={[{ name: 'Asha messages Ravi', steps: [
+    'a>lb>g1: Asha holds a persistent connection to gateway 1; it records asha -> g1 in the routing store.',
+    'g1>reg: Gateway 1 looks up where Ravi is connected: g2.',
+    'g1>bus: It publishes the message to g2\'s channel (or the service does, after persisting the message).',
+    'bus>g2>b: Gateway 2 pushes the frame down Ravi\'s socket. Offline? Store it and send a push notification.',
+  ] }]}
+/>
+
+- **Gateways are stateful** (they hold sockets) but contain no business logic; scale them horizontally, each with ~100K to 1M connections (tune file descriptors, memory per connection, epoll/Netty).
+- **Routing:** a presence store (user → gateway) or a pub/sub channel per user/room.
+- **Heartbeats** (ping/pong every 30s) detect dead connections and keep NAT/LB idle timeouts from closing them.
+- **Reconnection** with backoff + jitter, and resume from a last-seen message id so nothing is lost.
+- **Deploys** drain connections gradually, or every client reconnects at once (a thundering herd).
+
+<Deep title="Long polling details" level="Intermediate">
+The client sends `GET /updates?since=123`; the server holds it open (say 30s) until new data exists or the timeout fires, then the client immediately re-requests. Works everywhere HTTP works, so it's a robust fallback (Socket.IO falls back to it).
+</Deep>
+
+<Deep title="Load balancing long-lived connections" level="Advanced" open>
+Round robin at connect time leads to imbalance as connections live for hours: new gateways get no load after a scale-out. Use least-connections, cap connections per node, and occasionally ask clients to reconnect elsewhere. L4 load balancing is typical; WebSocket upgrades also work through L7 proxies with sufficient timeouts. See [millions of WebSockets](/m/deep-dive/millions-websockets).
+</Deep>
+
+<Takeaways>
+- Polling → long polling → SSE → WebSocket: pick the simplest that fits.
+- SSE for server push; WebSocket for bidirectional real time.
+- Scale with stateful gateways + routing store + pub/sub; heartbeats and resumable reconnects.
+</Takeaways>
