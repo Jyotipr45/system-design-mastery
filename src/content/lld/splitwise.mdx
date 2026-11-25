@@ -1,0 +1,82 @@
+<Callout type="tldr">
+Splitwise is about **correct money arithmetic** and **clean extensibility**. Each expense is split by a **SplitStrategy** (equal, exact, percent) into per-user shares that must sum exactly to the total. Keep a **net balance** per user (positive = owed money, negative = owes). To settle, repeatedly match the **largest creditor with the largest debtor** (two heaps), producing at most n-1 payments.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Which split types? Groups? Multiple payers for one expense? Currency? Show balances per pair or simplified? Edit/delete expenses?* The two classic follow ups: **rounding** (100 paise split three ways) and **minimising transactions**.
+</Callout>
+
+**Scope:** users, expenses with one payer, EQUAL / EXACT / PERCENT splits, per-user net balances, simplified settle-up.
+
+## Step 2: Model
+
+<ClassDiagram title="Splitwise"
+  classes={[
+    { name: 'Splitwise', x: 20, y: 10, w: 240, fields: ['- users, expenses', '- net: Map<user, paise>', '- strategies: Map<type, SplitStrategy>'], methods: ['+ addExpense(...)', '+ balances()', '+ settleUp(): List<Transfer>'] },
+    { name: 'SplitStrategy', kind: 'interface', x: 340, y: 10, w: 260, methods: ['+ split(total, users, params): Map'] },
+    { name: 'EqualSplit', x: 300, y: 180, w: 120 },
+    { name: 'ExactSplit', x: 430, y: 180, w: 120 },
+    { name: 'PercentSplit', x: 560, y: 180, w: 130 },
+    { name: 'Expense', kind: 'record', x: 20, y: 250, w: 230, fields: ['id, description, paidBy', 'total, shares'] },
+    { name: 'Transfer', kind: 'record', x: 300, y: 300, w: 200, fields: ['from, to, amount'] },
+  ]}
+  relations={[
+    { from: 'Splitwise', to: 'SplitStrategy', type: 'association' },
+    { from: 'EqualSplit', to: 'SplitStrategy', type: 'implements' },
+    { from: 'ExactSplit', to: 'SplitStrategy', type: 'implements' },
+    { from: 'PercentSplit', to: 'SplitStrategy', type: 'implements' },
+    { from: 'Splitwise', to: 'Expense', type: 'composition', toCard: '*' },
+  ]}
+/>
+
+## Money and rounding
+
+- Store **paise in `long`**. 100 paise / 3 = 33, 33, 33 with **1 paisa left over**. `EqualSplit` gives the remainder to the first users (34, 33, 33) so shares always sum to the total.
+- `PercentSplit` lets the **last user absorb rounding**.
+- **Invariant:** the sum of all net balances is always 0. The demo asserts it.
+
+## Simplifying debts
+
+<Flow title="Greedy settle-up: biggest debtor pays biggest creditor" height={300}
+  nodes={[
+    { id: 'k', label: 'Kiran -5999', kind: 'user', x: 120, y: 70 },
+    { id: 'r', label: 'Ravi -4500', kind: 'user', x: 120, y: 230 },
+    { id: 'a', label: 'Asha +8000', kind: 'user', x: 820, y: 70 },
+    { id: 'm', label: 'Meera +2500', kind: 'user', x: 820, y: 230 },
+  ]}
+  edges={['k-a', 'r-m', 'r-a']}
+  scenarios={[{ name: 'Settle up', steps: [
+    'k>a: Largest debtor (Kiran 5999) pays largest creditor (Asha 8000). Kiran is settled; Asha still needs 2001.',
+    'r>m: Now Meera (2500) is the largest creditor; Ravi pays her 2500. Meera settled; Ravi owes 2000 more.',
+    'r>a: Ravi pays Asha the remaining ~2000. Everyone is at zero in 3 transfers.',
+  ] }]}
+/>
+
+Finding the true minimum number of transfers is NP-hard (it reduces to subset-sum partitioning), so the greedy heap approach (at most n-1 transfers) is the expected interview answer. Mention that you could search for subsets that sum to zero to do better on small groups.
+
+## Step 3: Code
+
+<JavaFolder dir="lld/splitwise" title="Splitwise: full implementation" />
+
+## Extensions
+
+| Follow up | How |
+|---|---|
+| Groups | `Group` with members and its own balance map |
+| Multiple payers | expense has `Map<user, paid>`; net += paid - share |
+| Pairwise view ("who owes whom") | keep `Map<pair, amount>` as well as net |
+| Edit/delete | store expenses immutably, apply a reversing entry (ledger style) |
+| Multi-currency | `Money` with currency, convert at expense time and store the rate |
+| Concurrency | `synchronized` writes or per-group locks; in a DB, a transaction per expense |
+
+<QA q="Why store net balances instead of recomputing from all expenses?">
+For O(1) reads of balances. Keep the expense list as the source of truth (audit, edits) and the net map as a derived, incrementally maintained view.
+</QA>
+
+<Takeaways>
+- Strategy for split types; validate that shares sum to the total.
+- Integer paise and explicit remainder handling.
+- Net balances sum to zero; greedy heaps for settle-up.
+</Takeaways>

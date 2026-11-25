@@ -1,0 +1,85 @@
+<Callout type="tldr">
+Split the problem into **cars** (each a small state machine moving UP/DOWN/IDLE with ordered stop sets) and a **controller** (mediator) that assigns **hall calls** to cars through a pluggable **DispatchStrategy**. Each car serves stops with the **LOOK** algorithm: keep going in the current direction while stops remain ahead, then reverse.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *How many cars and floors? Hall buttons have up/down? Capacity limits? Optimise for wait time or energy? Express/zoned elevators? Emergency and maintenance modes?* Then separate two kinds of requests: **hall calls** (outside, "I'm at 7 going up") which need **dispatching**, and **car calls** (inside, "take me to 12") which belong to that car.
+</Callout>
+
+**Agreed scope:** N cars, F floors, hall calls with direction, car calls, nearest-car dispatch that prefers cars already moving towards you, LOOK scheduling per car, simulation in discrete ticks.
+
+## Step 2: Model
+
+<ClassDiagram title="Elevator system"
+  classes={[
+    { name: 'ElevatorController', x: 20, y: 20, w: 230, fields: ['- cars: List<Elevator>', '- strategy: DispatchStrategy'], methods: ['+ hallCall(floor, dir)', '+ carCall(car, floor)', '+ tick()'] },
+    { name: 'DispatchStrategy', kind: 'interface', x: 330, y: 20, w: 230, methods: ['+ choose(cars, floor, dir)', 'nearestCar(), zoned(n)'] },
+    { name: 'Elevator', x: 20, y: 230, w: 230, fields: ['- floor, direction', '- upStops: TreeSet', '- downStops: TreeSet'], methods: ['+ addStop(floor)', '+ step()', '+ costTo(floor, dir)'] },
+    { name: 'Direction', kind: 'enum', x: 330, y: 240, fields: ['UP, DOWN, IDLE'] },
+  ]}
+  relations={[
+    { from: 'ElevatorController', to: 'Elevator', type: 'composition', toCard: '1..*' },
+    { from: 'ElevatorController', to: 'DispatchStrategy', type: 'association' },
+    { from: 'Elevator', to: 'Direction', type: 'association' },
+  ]}
+/>
+
+<StateMachine title="One car's movement states" height={280}
+  states={[
+    { id: 'IDLE', x: 450, y: 60, initial: true },
+    { id: 'UP', label: 'MOVING UP', x: 180, y: 210 },
+    { id: 'DOWN', label: 'MOVING DOWN', x: 720, y: 210 },
+  ]}
+  transitions={['IDLE>UP: stop above', 'IDLE>DOWN: stop below', 'UP>DOWN: no stops above, some below', 'DOWN>UP: no stops below, some above', 'UP>IDLE: no stops', 'DOWN>IDLE: no stops']}
+/>
+
+## Why TreeSets?
+
+`upStops` and `downStops` are sorted sets, so "next stop above me" is `upStops.ceiling(floor)` in O(log n) and duplicates are ignored for free (pressing 12 twice is one stop).
+
+## Dispatch cost function
+
+```text
+cost(car, floor, wantedDir) =
+    distance                         if car is idle
+    distance                         if car moves toward floor in the same direction ("on the way")
+    distance + 2 * span of its work  otherwise (it must finish and turn around)
+```
+
+## Step 3: Code
+
+<JavaFolder dir="lld/elevator" title="Elevator system: full implementation" />
+
+<Deep title="Scheduling algorithms compared" level="Advanced">
+
+| Algorithm | Idea | Problem |
+|---|---|---|
+| FCFS | serve in arrival order | lots of back-and-forth, long waits |
+| SSTF (nearest first) | go to the closest request | starvation of far floors |
+| SCAN (elevator algorithm) | sweep to the end, reverse | wasted travel to the top/bottom |
+| **LOOK** | sweep to the last request, reverse | good balance, used here |
+| Destination dispatch | passengers enter destination in the lobby, grouped into cars | modern high-rises, needs keypads |
+</Deep>
+
+<Deep title="Concurrency and real-time behaviour" level="Advanced">
+Each `Elevator` synchronizes its own state; the controller can receive button presses from many threads. In a real controller each car runs its own loop thread (or one scheduler ticks all cars), and hall calls are reassigned if a car fails or becomes full (capacity check via `canBoard`). Doors, overload sensors and emergency stop would be additional states (DOOR_OPEN, MAINTENANCE, EMERGENCY).
+</Deep>
+
+## Extensions
+
+- **Observer:** floor displays subscribe to car position updates.
+- **Zoned/express cars:** `DispatchStrategy.zoned(n)` included.
+- **Peak modes:** morning up-peak strategy sends idle cars to the lobby.
+- **Maintenance:** a car flag that makes the strategy skip it.
+
+<QA q="Two people on different floors press UP at the same moment. Can they get the same car?">
+Yes, and that's fine: the car adds both stops. What must not happen is lost stops; `addStop` is synchronized and TreeSets dedupe.
+</QA>
+
+<Takeaways>
+- Controller (mediator) + cars (state) + dispatch (strategy).
+- Hall calls are dispatched; car calls belong to a car.
+- LOOK with sorted stop sets per direction.
+</Takeaways>

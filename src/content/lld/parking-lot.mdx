@@ -1,0 +1,170 @@
+<Callout type="tldr">
+Model the lot as **ParkingLot → Floors → Spots** (composition), vehicles as value objects with a **type → allowed spot types** mapping, and put the two things that vary behind **strategies**: `SpotAllocationStrategy` (which spot) and `PricingStrategy` (how much). Make spot claiming **atomic** (compare-and-set) so concurrent gates never double-allocate, and make tickets single-use with an atomic remove.
+</Callout>
+
+## Try it first
+
+<ParkingLotSim />
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Before any class, ask the interviewer. Each answer removes ambiguity *and* shows maturity. Good questions:
+- How many floors? Spot types? Which vehicles fit which spots?
+- How is the fee calculated? Will the rule change? Grace period? Daily cap?
+- How many entry/exit gates? (This is the concurrency question in disguise.)
+- Do we need reservations, EV charging, display boards, lost tickets? (Usually: mention, don't build.)
+</Callout>
+
+**Functional requirements (agreed):**
+1. The lot has multiple floors; each floor has SMALL, MEDIUM, LARGE and EV spots.
+2. Vehicles: BIKE (any spot), CAR (medium/large), EV (EV spot preferred, else medium/large), TRUCK (large only).
+3. On entry, assign the best-fitting free spot on the lowest floor and issue a ticket.
+4. On exit, compute the fee from entry/exit time and spot type, free the spot, issue a receipt.
+5. Show availability per spot type.
+
+**Non-functional:**
+- Multiple gates operate **concurrently**: never two vehicles in one spot, never one vehicle parked twice.
+- Pricing and allocation rules **will change**: easy to extend.
+- Testable: time must be controllable.
+
+## Step 2: Entities (nouns)
+
+| Noun | Becomes | Why |
+|---|---|---|
+| Parking lot | `ParkingLot` (service/facade) | entry point for gates |
+| Floor | `ParkingFloor` | owns spots |
+| Spot | `ParkingSpot` | has type and occupancy |
+| Vehicle | `Vehicle` record + `VehicleType` enum | value object, behaviour is in the enum |
+| Ticket, Receipt | records | immutable facts |
+| Fee rule | `PricingStrategy` | varies |
+| Spot choice | `SpotAllocationStrategy` | varies |
+| Gate, display board | not modelled | gates are just callers of `ParkingLot` |
+
+<Callout type="tip">
+Notice there is **no** `Car extends Vehicle`, `Bike extends Vehicle` hierarchy. The only thing that differs between vehicle kinds is *which spots they fit*, which is data, so an enum with a set is simpler (KISS). Add subclasses only if types gain different **behaviour**.
+</Callout>
+
+## Step 3: Class diagram
+
+<ClassDiagram title="Parking lot"
+  classes={[
+    { name: 'ParkingLot', x: 20, y: 10, w: 250, fields: ['- floors: List<ParkingFloor>', '- allocation: SpotAllocationStrategy', '- pricing: PricingStrategy', '- activeTickets: Map<String,Ticket>'], methods: ['+ park(Vehicle): Ticket', '+ unpark(ticketId): Receipt', '+ availability()'] },
+    { name: 'ParkingFloor', x: 330, y: 10, fields: ['- number: int', '- spotsByType: Map'], methods: ['+ spots(SpotType)', '+ freeCount(SpotType)'] },
+    { name: 'ParkingSpot', x: 600, y: 10, fields: ['- id, floor, type', '- occupant: AtomicReference'], methods: ['+ tryOccupy(Vehicle): boolean', '+ release()'] },
+    { name: 'SpotAllocationStrategy', kind: 'interface', x: 0, y: 250, w: 240, methods: ['+ allocate(floors, v)'] },
+    { name: 'PricingStrategy', kind: 'interface', x: 260, y: 250, methods: ['+ feePaise(ticket, exit)'] },
+    { name: 'Ticket', kind: 'record', x: 500, y: 250, fields: ['id, vehicle, spot, entryTime'] },
+    { name: 'Vehicle', kind: 'record', x: 720, y: 250, w: 170, fields: ['plate, type'] },
+    { name: 'NearestFirstAllocation', x: 0, y: 400, w: 230 },
+    { name: 'HourlyPricing', x: 250, y: 400, w: 160 },
+    { name: 'FlatDailyCapPricing', x: 420, y: 400, w: 200, fields: ['- inner: PricingStrategy'] },
+    { name: 'VehicleType', kind: 'enum', x: 700, y: 390, w: 190, fields: ['BIKE, CAR, EV, TRUCK'], methods: ['+ allowedSpots()'] },
+  ]}
+  relations={[
+    { from: 'ParkingLot', to: 'ParkingFloor', type: 'composition', toCard: '1..*' },
+    { from: 'ParkingFloor', to: 'ParkingSpot', type: 'composition', toCard: '1..*' },
+    { from: 'ParkingLot', to: 'SpotAllocationStrategy', type: 'association' },
+    { from: 'ParkingLot', to: 'PricingStrategy', type: 'association' },
+    { from: 'ParkingLot', to: 'Ticket', type: 'aggregation', toCard: '*' },
+    { from: 'NearestFirstAllocation', to: 'SpotAllocationStrategy', type: 'implements' },
+    { from: 'HourlyPricing', to: 'PricingStrategy', type: 'implements' },
+    { from: 'FlatDailyCapPricing', to: 'PricingStrategy', type: 'implements' },
+    { from: 'Vehicle', to: 'VehicleType', type: 'association' },
+  ]}
+/>
+
+## Step 4: The main flows
+
+<Sequence title="Entry: park(vehicle)"
+  participants={['Gate', 'ParkingLot', 'Allocation', 'ParkingSpot']}
+  messages={[
+    'Gate>ParkingLot: park(KA01AB1234, CAR)',
+    'note ParkingLot: plateToTicket.putIfAbsent | blocks the same car entering twice',
+    'ParkingLot>Allocation: allocate(floors, vehicle)',
+    'Allocation>ParkingSpot: isFree()? then tryOccupy(v) | CAS: null -> vehicle',
+    'ParkingSpot-->Allocation: true | another gate lost the race? try next spot',
+    'Allocation-->ParkingLot: spot F0-M1',
+    'ParkingLot-->Gate: Ticket T-1',
+  ]}
+/>
+
+<Sequence title="Exit: unpark(ticketId)"
+  participants={['Gate', 'ParkingLot', 'Pricing', 'ParkingSpot']}
+  messages={[
+    'Gate>ParkingLot: unpark(T-1)',
+    'note ParkingLot: activeTickets.remove(T-1) | atomic, so a ticket works once',
+    'ParkingLot>Pricing: feePaise(ticket, now)',
+    'Pricing-->ParkingLot: 6000',
+    'ParkingLot>ParkingSpot: release()',
+    'ParkingLot-->Gate: Receipt',
+  ]}
+/>
+
+## Step 5: The code
+
+<JavaFolder dir="lld/parkinglot" title="Parking lot: full implementation" />
+
+## Design decisions explained
+
+<Deep title="Why compare-and-set on the spot instead of a big lock?" level="Intermediate" open>
+
+Many gates run `park()` at once. Options:
+1. `synchronized park()`: correct but every gate waits for every other gate, even for different floors.
+2. **Lock per floor:** better, but still contention on busy floors.
+3. **CAS per spot (chosen):** `occupant.compareAndSet(null, vehicle)` succeeds for exactly one gate. Losers just try the next free spot. No blocking, no deadlock, maximum parallelism.
+
+The demo proves it: 40 cars race through 8 gates for 8 spots and exactly 8 distinct spots get filled.
+</Deep>
+
+<Deep title="Why inject a Clock?" level="Intermediate">
+
+`Instant.now()` inside business logic makes fees impossible to test without sleeping for hours. Injecting `java.time.Clock` lets tests (and the demo) move time forward instantly. This is DIP applied to time, a detail interviewers notice.
+</Deep>
+
+<Deep title="Why money as long paise?" level="Beginner">
+`double` cannot represent 0.1 exactly. Store the smallest unit in a `long` (or use `BigDecimal`) to avoid rounding bugs in fees.
+</Deep>
+
+<Deep title="Singleton or not?" level="Intermediate">
+Many solutions make `ParkingLot` a GoF Singleton. It's acceptable if you say so explicitly, but the code here takes its dependencies in the constructor and is created once in `main` (or by Spring as a singleton bean). That keeps it testable: each test builds its own small lot.
+</Deep>
+
+## Extensions interviewers ask
+
+| Follow up | Change needed |
+|---|---|
+| Weekend / dynamic pricing | new `PricingStrategy` class; maybe a selector by day |
+| Spread cars across floors | new `SpotAllocationStrategy` (e.g. least-occupied floor first) |
+| EV charging fee | `EvChargingPricing` decorator adding kWh cost |
+| Display board per floor | Observer: spots publish occupied/freed events, boards subscribe |
+| Reservations | `Reservation` entity holding a spot for a time window; allocation skips reserved spots |
+| Lost ticket | lookup by plate via `plateToTicket`, charge a penalty fee strategy |
+| Multiple lots / city scale | becomes HLD: a service per lot, central availability cache, events |
+| Payment methods | `PaymentProcessor` interface (Strategy/Adapter) called from unpark |
+
+<Callout type="interview" title="What to say in the last 5 minutes">
+*"Allocation and pricing are strategies, so new rules are new classes. Concurrency is handled by atomic CAS on each spot and an atomic remove for tickets, so gates never block each other or double-allocate. For display boards I'd add an observer on spot changes. If this went multi-lot, I'd move occupancy into a database with conditional updates or Redis, since in-memory atomics only work within one JVM."*
+</Callout>
+
+## Common mistakes
+
+- Starting with `class Car extends Vehicle` hierarchies that add nothing.
+- `if (vehicle instanceof Truck) ... else if ...` scattered through allocation code.
+- Forgetting concurrency entirely, or wrapping everything in one global `synchronized`.
+- Storing `isFree` and `vehicle` separately so they can disagree.
+- Using `double` for money and `new Date()` for time.
+
+<QA q="How would you find a free spot in O(1) instead of scanning?">
+Keep a free-list per (floor, spot type), e.g. a `ConcurrentLinkedQueue<ParkingSpot>` or `BlockingDeque`. `park` polls from the queue (atomic), `unpark` offers the spot back. For "nearest" semantics, use a `ConcurrentSkipListSet` ordered by distance.
+</QA>
+<QA q="How would this work with 50 parking lots and a mobile app showing availability?">
+Each lot's service owns its state in a database (spot rows with a status column and conditional updates) and publishes `SpotOccupied/Freed` events to Kafka. An availability service aggregates counts into Redis for the app. That is the HLD version of this problem.
+</QA>
+
+<Takeaways>
+- Lot → floors → spots by composition; vehicle types as an enum with allowed spots.
+- Strategy for allocation and pricing; inject them and the clock.
+- Atomic CAS per spot, atomic ticket removal: no double booking, no global lock.
+- Mention extensions; implement only what was asked.
+</Takeaways>

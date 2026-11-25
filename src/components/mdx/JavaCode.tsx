@@ -27,7 +27,7 @@ export function JavaFolder({ dir, title }: { dir: string; title?: string }) {
         <span className="font-mono text-xs text-slate-500">java/src/com/jyoti/sdm/{dir}</span>
         <span className="ml-auto text-xs text-slate-500">{files.length} files</span>
       </div>
-      <div className="grid md:grid-cols-[210px_1fr]">
+      <div className="grid md:grid-cols-[190px_1fr]">
         <ul className="scroll-thin max-h-[34rem] overflow-y-auto border-b border-ink-700 p-2 md:border-b-0 md:border-r">
           {files.map((f, i) => {
             const name = relativeName(f, dir)
@@ -41,7 +41,7 @@ export function JavaFolder({ dir, title }: { dir: string; title?: string }) {
             )
           })}
         </ul>
-        <div className="min-w-0 px-3">
+        <div className="min-w-0 px-3 [&_.code-surface]:my-3">
           <CodeBlock code={code || '// loading...'} lang="java" title={relativeName(files[sel], dir)} maxLines={60} />
         </div>
       </div>

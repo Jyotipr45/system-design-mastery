@@ -1,0 +1,91 @@
+<Callout type="tldr">
+The hard part of BookMyShow is **not** movies and theatres, it is **two users never getting the same seat** while each spends minutes paying. The answer: a **two-phase** flow. First **hold** seats (all-or-nothing, with an **expiry**), then **confirm** after payment. Seat state is protected **per show** so different shows never contend, holds expire lazily, and payment uses the hold id as an **idempotency key**.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Search by city/movie/date? Seat categories and pricing? How long can a user hold seats? What happens if payment fails or is slow? Cancellations and refunds? Offers?* The interviewer mostly wants the **booking concurrency**; keep catalogue/search brief.
+</Callout>
+
+**Scope:** movies, screens with categorised seats, shows; hold selected seats for 5 minutes; confirm with payment; release on expiry/failure; cancel bookings; show availability.
+
+## Step 2: Model
+
+<ClassDiagram title="Movie booking"
+  classes={[
+    { name: 'BookingService', x: 10, y: 10, w: 240, fields: ['- shows, seatMaps, holds, bookings', '- payments: PaymentGateway', '- clock, holdTtl'], methods: ['+ holdSeats(show, user, seats)', '+ confirm(holdId): Booking', '+ release(holdId)', '+ cancel(bookingId)'] },
+    { name: 'ShowSeatMap', x: 320, y: 10, w: 230, fields: ['- lock: ReentrantLock', '- heldBy: seat -> holdId', '- bookedBy: seat -> bookingId'], methods: ['+ hold(...) all-or-nothing', '+ confirm(...)', '- purgeExpired(now)'] },
+    { name: 'Show', kind: 'record', x: 610, y: 10, w: 180, fields: ['id, movie, screen, start'] },
+    { name: 'SeatHold', kind: 'record', x: 10, y: 260, w: 220, fields: ['id, showId, user, seatIds', 'expiresAt'] },
+    { name: 'Booking', kind: 'record', x: 260, y: 260, w: 210, fields: ['id, showId, user, seatIds', 'amount, status'] },
+    { name: 'PaymentGateway', kind: 'interface', x: 520, y: 260, w: 250, methods: ['+ charge(user, amt, idemKey)'] },
+  ]}
+  relations={[
+    { from: 'BookingService', to: 'ShowSeatMap', type: 'composition', label: 'one per show', toCard: '*' },
+    { from: 'BookingService', to: 'SeatHold', type: 'aggregation' },
+    { from: 'BookingService', to: 'Booking', type: 'aggregation' },
+    { from: 'BookingService', to: 'PaymentGateway', type: 'association' },
+  ]}
+/>
+
+<StateMachine title="Seat lifecycle within a show" height={280}
+  states={[
+    { id: 'AVAILABLE', x: 120, y: 140, initial: true, color: '#34d399' },
+    { id: 'HELD', x: 450, y: 140, color: '#f59e0b' },
+    { id: 'BOOKED', x: 780, y: 140, color: '#f87171' },
+  ]}
+  transitions={['AVAILABLE>HELD: holdSeats', 'HELD>BOOKED: confirm (paid)', 'HELD>AVAILABLE: expiry / payment failed', 'BOOKED>AVAILABLE: cancel']}
+/>
+
+<Sequence title="Hold, pay, confirm"
+  participants={['User', 'BookingService', 'ShowSeatMap', 'PaymentGateway']}
+  messages={[
+    'User>BookingService: holdSeats(S1, [C1, C2])',
+    'BookingService>ShowSeatMap: hold(H-1, seats, expiry=now+5m) | per-show lock, all-or-nothing',
+    'ShowSeatMap-->BookingService: ok',
+    'BookingService-->User: SeatHold H-1 (pay within 5 min)',
+    'User>BookingService: confirm(H-1)',
+    'BookingService>PaymentGateway: charge(asha, 700, key=H-1) | idempotent on retry',
+    'PaymentGateway-->BookingService: success',
+    'BookingService>ShowSeatMap: confirm(H-1) -> BOOKED | fails if the hold expired meanwhile',
+    'BookingService-->User: Booking B-3',
+  ]}
+/>
+
+## Step 3: Code
+
+<JavaFolder dir="lld/moviebooking" title="Movie ticket booking: full implementation" />
+
+## Key decisions
+
+<Deep title="Lock granularity: per show" level="Intermediate" open>
+A global lock serialises every booking in the country. Per-seat locks make multi-seat holds deadlock-prone (two users grabbing C1+C2 vs C2+C1 in different orders). **One lock per show** is the sweet spot: multi-seat holds are atomic and simple, and different shows run fully in parallel. The demo races 50 users for the same two seats: exactly one wins.
+</Deep>
+
+<Deep title="Expiry: lazy purge vs scheduled sweeper" level="Intermediate">
+Holds are purged **lazily** whenever the show's map is touched, so expired holds never block anyone, without a background thread. Production systems often add a **scheduled sweeper** to release holds proactively (and to notify payment of abandoned carts), or use Redis keys with a TTL.
+</Deep>
+
+<Deep title="Payment races with expiry" level="Advanced">
+What if payment succeeds at 4:59 but confirm runs at 5:01? Options: (1) check expiry **before** charging (done here) and give a small grace window; (2) if confirm fails after a successful charge, **refund automatically** (compensation); (3) extend the hold while payment is in progress. Always use an idempotency key so a retried confirm doesn't charge twice.
+</Deep>
+
+<Deep title="At scale (HLD version)" level="Advanced">
+Store seat state in the database with conditional updates (`UPDATE show_seat SET status='HELD', hold_id=? WHERE show_id=? AND seat_id IN (...) AND status='AVAILABLE'` and check the row count), or keep holds in Redis with TTLs. For blockbuster launches add a **virtual waiting room**. See [Ticket Booking HLD](/m/hld-problems/ticket-booking).
+</Deep>
+
+## Extensions
+
+| Follow up | How |
+|---|---|
+| Dynamic pricing | `PricingStrategy` per show (weekend, demand based) |
+| Offers/coupons | Decorator or chain of discount rules |
+| Notifications | Observer on booking confirmed/cancelled |
+| Seat recommendations | strategy picking best contiguous seats |
+
+<Takeaways>
+- Two phases: hold with TTL, then confirm after payment.
+- All-or-nothing holds under a per-show lock.
+- Lazy expiry + idempotent payments + compensation on late failure.
+</Takeaways>

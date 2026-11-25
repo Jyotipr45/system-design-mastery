@@ -38,8 +38,8 @@ export function LessonPage() {
   return (
     <ExpandContext.Provider value={expand}>
       <motion.div className="fixed left-0 right-0 top-14 z-30 h-0.5 origin-left bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-400" style={{ scaleX: bar }} />
-      <div className="mx-auto flex max-w-[1240px] gap-10 px-5 py-10 md:px-8">
-        <article ref={articleRef} className="min-w-0 max-w-3xl flex-1">
+      <div className="mx-auto flex max-w-[1360px] gap-10 px-5 py-10 md:px-8">
+        <article ref={articleRef} className="min-w-0 max-w-[56rem] flex-1">
           <nav className="mb-5 flex items-center gap-2 text-xs text-slate-500">
             <Link to="/" className="hover:text-slate-300">Home</Link><span>/</span>
             <Link to={`/m/${mod.id}`} className="hover:text-slate-300">{mod.title}</Link>

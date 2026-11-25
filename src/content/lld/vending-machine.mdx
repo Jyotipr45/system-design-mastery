@@ -1,0 +1,87 @@
+<Callout type="tldr">
+A vending machine is the textbook **State pattern** problem. The same button (insert coin, select, cancel) means different things in IDLE, HAS_SELECTION and DISPENSING states. Model each state as a class, keep inventory and coin handling in separate classes (SRP), and make change-making **all-or-nothing** so the machine never takes money it cannot settle.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Select first or pay first? Which coins/notes? Does it give change? What if it cannot make exact change? Multiple items per transaction? Admin operations (restock, collect cash)? Card or UPI payments?* Each answer maps to a state, a strategy or an out-of-scope note.
+</Callout>
+
+**Agreed scope:**
+1. User selects a product, then inserts coins (1, 2, 5, 10, 20).
+2. When paid ≥ price, the machine dispenses and returns change.
+3. User can cancel before dispensing and gets the inserted coins back.
+4. Sold-out products cannot be selected; if exact change is impossible, refund instead of dispensing.
+5. Admin can restock products and load coins.
+
+## Step 2: States and transitions
+
+<StateMachine title="Vending machine states" height={300}
+  states={[
+    { id: 'IDLE', x: 120, y: 150, initial: true },
+    { id: 'HAS_SELECTION', label: 'HAS SELECTION', x: 450, y: 150 },
+    { id: 'DISPENSING', x: 780, y: 150 },
+  ]}
+  transitions={['IDLE>HAS_SELECTION: select (in stock)', 'IDLE>IDLE: select (sold out)', 'HAS_SELECTION>HAS_SELECTION: insert coin (short)', 'HAS_SELECTION>DISPENSING: insert coin (paid)', 'HAS_SELECTION>IDLE: cancel / refund', 'DISPENSING>IDLE: dispense + change']}
+/>
+
+## Step 3: Classes
+
+<ClassDiagram title="Vending machine"
+  classes={[
+    { name: 'VendingMachine', x: 20, y: 10, w: 240, fields: ['- state: State', '- inventory: Inventory', '- bank: CoinBank', '- inserted: List<Coin>'], methods: ['+ selectProduct(code)', '+ insertCoin(Coin)', '+ cancel()', '+ restock(p, qty)'] },
+    { name: 'State', kind: 'interface', x: 330, y: 10, methods: ['+ selectProduct(m, code)', '+ insertCoin(m, coin)', '+ dispense(m)', '+ cancel(m)'] },
+    { name: 'IdleState', x: 290, y: 220, w: 130 },
+    { name: 'HasSelectionState', x: 430, y: 220, w: 170 },
+    { name: 'DispensingState', x: 610, y: 220, w: 160 },
+    { name: 'Inventory', x: 20, y: 250, methods: ['+ add, take, inStock'] },
+    { name: 'CoinBank', x: 20, y: 370, methods: ['+ makeChange(amount)'] },
+  ]}
+  relations={[
+    { from: 'VendingMachine', to: 'State', type: 'association', label: 'current' },
+    { from: 'IdleState', to: 'State', type: 'implements' },
+    { from: 'HasSelectionState', to: 'State', type: 'implements' },
+    { from: 'DispensingState', to: 'State', type: 'implements' },
+    { from: 'VendingMachine', to: 'Inventory', type: 'composition' },
+    { from: 'VendingMachine', to: 'CoinBank', type: 'composition' },
+  ]}
+/>
+
+## Step 4: Code
+
+<JavaFolder dir="lld/vendingmachine" title="Vending machine: full implementation" />
+
+## Design decisions
+
+<Deep title="Why default methods that throw in the State interface?" level="Intermediate" open>
+Each state only overrides the actions that make sense in it. Everything else inherits a default that throws `IllegalStateException("cannot insert coin in IDLE")`. Adding a new action means one default method plus overrides only where it's legal.
+</Deep>
+
+<Deep title="Change-making: greedy and all-or-nothing" level="Intermediate">
+`CoinBank.makeChange` works on a **copy** of the coin counts and only commits if exact change is found. Greedy (largest coin first) is optimal for canonical coin systems like 1/2/5/10/20. For arbitrary denominations (e.g. 1, 3, 4 making 6), greedy fails (4+1+1 instead of 3+3), so you would use dynamic programming, the LeetCode "coin change" problem with limited supply.
+</Deep>
+
+<Deep title="Concurrency" level="Intermediate">
+One physical machine serves one customer at a time, so `synchronized` public methods are enough. If a remote admin can restock while a customer is buying, the same lock protects inventory. For a fleet of machines, each machine is independent; a central service aggregates telemetry (an HLD concern).
+</Deep>
+
+## Extensions
+
+| Follow up | How |
+|---|---|
+| Card/UPI payments | `PaymentMethod` strategy; HAS_SELECTION accepts `pay(method)` |
+| Multiple items per session | a cart in the context, dispensing loops |
+| Maintenance mode | new `OutOfServiceState` where every action throws |
+| Low stock alerts | Observer on `Inventory.take` |
+| Timeout if user walks away | scheduled event that calls `cancel()` after N seconds |
+
+<QA q="Why not just use an enum and a switch?">
+For three tiny states an enum is acceptable. But each state here has meaningful behaviour and validation; separate classes keep each method small, make illegal transitions explicit, and let you add states without touching others (OCP).
+</QA>
+
+<Takeaways>
+- Draw states and events first; each state is a class.
+- Inventory and coins are separate responsibilities.
+- Make change atomically or refund.
+</Takeaways>
