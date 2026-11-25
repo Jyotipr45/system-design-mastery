@@ -1,0 +1,59 @@
+<Callout type="tldr">
+**Batch processing** runs over a large, bounded dataset periodically (hourly/daily reports, ML training, backfills): high throughput, high latency (MapReduce, Spark). **Stream processing** handles unbounded data continuously as events arrive (fraud detection, live dashboards, alerts): low latency, harder correctness (Flink, Kafka Streams, Spark Structured Streaming). Key streaming concepts: **windows**, **event time vs processing time**, **watermarks**, **state** and **exactly-once** checkpoints. Architectures: **Lambda** (batch + speed layer) vs **Kappa** (stream only, replay for reprocessing).
+</Callout>
+
+| | Batch | Stream |
+|---|---|---|
+| Input | bounded (files, tables) | unbounded (Kafka topics) |
+| Latency | minutes to hours | milliseconds to seconds |
+| Throughput | very high | high |
+| Correctness | easy: recompute everything | late/out-of-order data, state, failures |
+| Tools | Spark, Hadoop MapReduce, dbt, Airflow-scheduled SQL | Flink, Kafka Streams, Spark Structured Streaming, Beam |
+| Use cases | billing runs, reports, ML training, reconciliation | fraud, real-time metrics, alerting, recommendations, CDC pipelines |
+
+## MapReduce in one picture
+
+<Flow title="Word count with MapReduce" height={280}
+  nodes={[
+    { id: 'in', label: 'Input splits', kind: 'storage', x: 90, y: 140 },
+    { id: 'm1', label: 'Map 1', kind: 'worker', x: 300, y: 70 },
+    { id: 'm2', label: 'Map 2', kind: 'worker', x: 300, y: 210 },
+    { id: 'sh', label: 'Shuffle by key', kind: 'stream', x: 520, y: 140 },
+    { id: 'r1', label: 'Reduce a-m', kind: 'cpu', x: 740, y: 70 },
+    { id: 'r2', label: 'Reduce n-z', kind: 'cpu', x: 740, y: 210 },
+  ]}
+  edges={['in-m1', 'in-m2', 'm1-sh', 'm2-sh', 'sh-r1', 'sh-r2']}
+  scenarios={[{ name: 'Job', steps: ['in>m1: Each mapper reads a chunk and emits (word, 1).', 'm1>sh: The shuffle groups all pairs with the same key onto the same reducer (sort + network transfer).', 'sh>r1: Each reducer sums counts for its keys. Failed tasks are simply re-run (deterministic, on immutable input).'] }]}
+/>
+
+## Windows in stream processing
+
+| Window | Shape | Example |
+|---|---|---|
+| Tumbling | fixed, non-overlapping | clicks per minute |
+| Sliding / hopping | fixed size, overlapping | last 5 minutes, updated every 10 seconds |
+| Session | gap-based, per key | a user's browsing session ends after 30 min idle |
+
+<Callout type="think">
+For streams ask: **"Event time or processing time?"** A click that happened at 10:00:59 but arrives at 10:01:05 (mobile offline) belongs to the 10:00 window by **event time**. **Watermarks** say "we believe we've seen everything up to time T"; data later than that is **late** and is either dropped, sent to a side output, or used to update an already-emitted result. Choose by how much accuracy vs latency the use case needs.
+</Callout>
+
+## Lambda vs Kappa
+
+| | Lambda | Kappa |
+|---|---|---|
+| Layers | batch (accurate, slow) + speed (fast, approximate), merged at query time | one stream pipeline; reprocess by replaying the log |
+| Pros | batch layer corrects streaming errors | one codebase, simpler |
+| Cons | two codebases computing the same thing | needs long retention / replayable logs, robust stream engine |
+| Trend | older | preferred with Kafka + Flink |
+
+<Deep title="Exactly-once in stream processing" level="Advanced" open>
+Flink takes periodic **checkpoints** (consistent snapshots of operator state + source offsets, Chandy-Lamport style). After a failure it restores state and rewinds sources to the checkpoint, so state updates are applied exactly once. End-to-end exactly-once also needs **transactional or idempotent sinks** (Kafka transactions committed with the checkpoint, or upserts keyed by a deterministic id). See [Ad Click Aggregator](/m/hld-problems/ad-click-aggregator).
+</Deep>
+
+<Takeaways>
+- Batch: bounded data, throughput, simple correctness.
+- Stream: unbounded data, low latency, windows + watermarks + state.
+- Event time with watermarks for correct aggregations.
+- Kappa (replayable logs) is the modern default; checkpoints give exactly-once state.
+</Takeaways>

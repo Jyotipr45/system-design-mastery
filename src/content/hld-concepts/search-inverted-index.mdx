@@ -1,0 +1,56 @@
+<Callout type="tldr">
+Full-text search engines (Elasticsearch, OpenSearch, Solr, built on Lucene) use an **inverted index**: for each **term**, the list of documents containing it (**postings**). Text goes through **analysis** (tokenise, lowercase, remove stop words, stem). Queries look up terms, intersect/union postings, and **rank** with **TF-IDF / BM25**. Indexes are **sharded and replicated**; data is usually synced from the primary database via CDC, making search **eventually consistent**.
+</Callout>
+
+<Callout type="analogy">
+The index at the back of a textbook, but for every word in every book in the library, with a note of how many times each word appears on each page.
+</Callout>
+
+## From documents to postings
+
+<Flow title="Indexing and querying" height={320}
+  nodes={[
+    { id: 'doc', label: 'Documents', kind: 'log', x: 90, y: 90 },
+    { id: 'an', label: 'Analyzer', kind: 'cpu', x: 320, y: 90, sub: 'tokenise, lowercase, stem' },
+    { id: 'idx', label: 'Inverted index', kind: 'search', x: 580, y: 90, sub: 'term -> postings' },
+    { id: 'q', label: '"kafka consumers"', kind: 'user', x: 90, y: 240 },
+    { id: 'rank', label: 'BM25 ranking', kind: 'cpu', x: 580, y: 240 },
+    { id: 'res', label: 'Top 10 hits', kind: 'client', x: 850, y: 240 },
+  ]}
+  edges={['doc-an', 'an-idx', 'q-an', 'idx-rank', 'rank-res']}
+  scenarios={[{ name: 'Search', steps: ['doc>an: "Kafka Consumer Groups Explained" becomes [kafka, consumer, group, explain].', 'an>idx: Each term appends the doc id (and positions, frequency) to its postings list.', 'q>an: The query goes through the SAME analyzer: [kafka, consumer].', 'idx>rank: Fetch postings for both terms, combine, score by term frequency, rarity (IDF) and document length.', 'rank>res: Return the top results with highlights and facets.'] }]}
+/>
+
+<JavaFile path="hld/search/Demo.java" title="Inverted index with TF-IDF and a top-k trie for autocomplete" />
+
+## Ranking basics
+
+- **TF (term frequency):** more occurrences in a document → more relevant (with diminishing returns in BM25).
+- **IDF (inverse document frequency):** rare terms ("kafka") matter more than common ones ("system").
+- **Length normalisation:** a match in a short title beats one in a 5,000-word page.
+- Then business signals: popularity, recency, personalisation, learning-to-rank models.
+
+## Search architecture
+
+| Concern | Approach |
+|---|---|
+| Keeping in sync with the DB | CDC (Debezium → Kafka → indexer), or dual write via outbox |
+| Freshness | near-real-time refresh (~1s in Elasticsearch) |
+| Scale | index split into shards (by doc id), each replicated; queries scatter to shards, gather and merge top-K |
+| Autocomplete | edge n-grams or a [prefix trie with top-k](/m/hld-problems/search-autocomplete) |
+| Typos | fuzzy queries (Levenshtein), n-grams |
+| Facets/filters | doc values / column stores for aggregations |
+
+<Callout type="think">
+In a design, say: **"The database is the source of truth; search is a derived, eventually consistent index fed by CDC."** Then decide what the index contains (only searchable fields + ids), how fresh it must be, and how you'll **reindex** from scratch when the mapping changes (build a new index alongside, switch an alias).
+</Callout>
+
+<Deep title="Why not just SQL LIKE?" level="Beginner" open>
+`WHERE title LIKE '%kafka%'` can't use a normal B-tree index (leading wildcard), scans every row, has no ranking, no stemming ("consumers" vs "consumer"), no typo tolerance. PostgreSQL full-text search (tsvector + GIN index) is a fine middle ground for moderate scale; dedicated engines win for large corpora and rich relevance.
+</Deep>
+
+<Takeaways>
+- Inverted index: term → postings; same analyzer at index and query time.
+- Rank with TF-IDF/BM25 plus business signals.
+- Search is a derived index synced by CDC; shard, replicate, reindex with aliases.
+</Takeaways>

@@ -1,0 +1,69 @@
+<Callout type="tldr">
+"Find drivers / restaurants near me" can't scan millions of points per request. Geospatial indexes divide the map into cells: **Geohash** (base-32 strings where a shared prefix means nearby; easy to store in any key-value DB), **Quadtree** (recursively split crowded areas into 4; adapts to density), **S2 / H3** (Google's and Uber's cell systems). Query = find your cell and its **neighbours**, then filter by real distance (haversine).
+</Callout>
+
+## Geohash
+
+Interleave longitude and latitude bits, encode in base 32. Each extra character shrinks the cell ~32x.
+
+| Length | Cell size (approx) | Use |
+|---|---|---|
+| 4 | 39 km × 20 km | city |
+| 5 | 4.9 km × 4.9 km | neighbourhood |
+| 6 | 1.2 km × 0.6 km | walking distance |
+| 7 | 153 m × 153 m | block |
+
+Example from the demo: Electronic City, Bengaluru → `tdr1p` → `tdr1p4` → `tdr1p4q`.
+
+<Callout type="warn" title="Edge problem">
+Two points a few metres apart can be on opposite sides of a cell boundary with completely different prefixes. Always search **your cell plus its 8 neighbours**, then filter by exact distance.
+</Callout>
+
+## Quadtree
+
+<Flow title="A quadtree splits only where it's crowded" height={280}
+  nodes={[
+    { id: 'root', label: 'Bengaluru', kind: 'external', x: 470, y: 40, sub: 'too many points: split' },
+    { id: 'nw', label: 'NW', kind: 'db', x: 170, y: 150, sub: 'sparse: leaf' },
+    { id: 'ne', label: 'NE', kind: 'db', x: 370, y: 150, sub: 'sparse: leaf' },
+    { id: 'sw', label: 'SW', kind: 'db', x: 570, y: 150, sub: 'sparse: leaf' },
+    { id: 'se', label: 'SE (Koramangala)', kind: 'db', x: 790, y: 150, sub: 'dense: split again' },
+    { id: 'se2', label: '4 smaller cells', kind: 'storage', x: 790, y: 250 },
+  ]}
+  edges={['root-nw', 'root-ne', 'root-sw', 'root-se', 'se-se2']}
+  scenarios={[{ name: 'Range query', steps: ['@root: Start at the root; a range query only descends into quadrants that intersect the search box.', 'root>se: The search circle is in SE, so NW/NE/SW are pruned entirely.', 'se>se2: Dense areas have deeper, smaller cells, so each leaf holds at most K points (say 100).'] }]}
+/>
+
+<JavaFile path="hld/geo/Demo.java" title="Geohash encoding and a quadtree over 200,000 drivers" />
+
+The demo's 2 km box query visits ~70 tree nodes instead of checking 200,000 points.
+
+## Choosing an approach
+
+| | Geohash | Quadtree | S2 / H3 |
+|---|---|---|---|
+| Storage | a string column / Redis GEO | in-memory tree per server | 64-bit cell ids in any DB |
+| Density adaptation | no (fixed cell size per precision) | yes | hierarchical levels |
+| Updates (moving drivers) | cheap: recompute hash | tree updates/rebalancing | cheap |
+| Neighbour search | prefix + 8 neighbours | tree traversal | built-in ring/k-ring APIs |
+| Used by | Redis GEO, Elasticsearch, many DBs | Yelp-style services, in-memory indexes | Google Maps (S2), Uber (H3 hexagons), DoorDash |
+
+<Callout type="think">
+Ask: **"How often do locations change?"** Restaurants (static) → precompute an index, cache aggressively. Drivers (every 4 seconds) → in-memory index keyed by cell, updates are just "remove from old cell, add to new cell", TTL for stale drivers. **"Uniform or skewed density?"** Skewed → quadtree or multi-resolution cells.
+</Callout>
+
+<Deep title="Redis GEO in practice" level="Practical" open>
+
+```bash
+# title: Redis GEO commands (geohash in a sorted set)
+GEOADD drivers 77.6602 12.8452 driver:42
+GEOSEARCH drivers FROMLONLAT 77.66 12.845 BYRADIUS 2 km ASC COUNT 10 WITHDIST
+```
+Shard by city or by geohash prefix to scale; keep the location stream (driver pings) in Kafka for analytics and ETA models.
+</Deep>
+
+<Takeaways>
+- Index space into cells; query your cell + neighbours, then exact distance.
+- Geohash = prefix strings, easy storage; quadtree adapts to density.
+- S2/H3 in production at Google/Uber; Redis GEO for quick wins.
+</Takeaways>

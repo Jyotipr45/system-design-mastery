@@ -1,0 +1,75 @@
+<Callout type="tldr">
+**Microservices** split a system into independently deployable services, each owning a business capability **and its data**. They buy team autonomy and independent scaling at the cost of distributed-systems complexity. Services talk **synchronously** (REST/gRPC) or **asynchronously** via events (**event-driven architecture**). **CQRS** separates the write model from read models; **event sourcing** stores state as a log of events. Start with a well-structured **modular monolith** unless you have a reason not to.
+</Callout>
+
+## Monolith vs microservices
+
+| | Modular monolith | Microservices |
+|---|---|---|
+| Deploy | one unit | each service independently |
+| Data | one database (with module boundaries) | database per service |
+| Calls | in-process (fast, transactional) | network (latency, partial failure) |
+| Scaling | whole app | per service |
+| Team autonomy | shared codebase/release | team owns service end to end |
+| Ops burden | low | high: CI/CD per service, observability, discovery, contracts |
+| Good when | small/medium teams, evolving domain | many teams, clear boundaries, different scaling needs |
+
+<Callout type="think">
+Before splitting, ask: **"Do these parts change for different reasons, at different speeds, by different teams? Do they scale differently? Can they own their data without needing joins with each other?"** Split along **business capabilities / bounded contexts** (Orders, Payments, Catalog), never along technical layers (a "database service" is an anti-pattern).
+</Callout>
+
+## Communication styles
+
+<Flow title="Sync request vs async events" height={320}
+  nodes={[
+    { id: 'o', label: 'Order svc', kind: 'service', x: 140, y: 160 },
+    { id: 'p', label: 'Payment svc', kind: 'service', x: 420, y: 50, sub: 'sync REST/gRPC' },
+    { id: 'k', label: 'Event bus', kind: 'stream', x: 420, y: 230, sub: 'Kafka' },
+    { id: 'n', label: 'Notification', kind: 'notify', x: 720, y: 140 },
+    { id: 'a', label: 'Analytics', kind: 'search', x: 720, y: 230 },
+    { id: 'l', label: 'Loyalty', kind: 'worker', x: 720, y: 310 },
+  ]}
+  edges={['o-p:charge (needs answer now)', 'o-k:OrderPlaced', 'k-n', 'k-a', 'k-l']}
+  scenarios={[{ name: 'Place order', steps: ['o>p: Payment result is needed to answer the user: a synchronous call with timeout, retry and breaker.', 'o>k: Everything else is a consequence: publish OrderPlaced (via the outbox).', 'k>n: Notification, analytics and loyalty react independently. Adding a new consumer needs no change in Order.'] }]}
+/>
+
+| Sync (REST/gRPC) | Async (events/messages) |
+|---|---|
+| simple request/response | temporal decoupling, buffering |
+| caller waits; failures cascade | caller doesn't wait; consumers fail independently |
+| availability = product of the chain | eventual consistency, harder debugging |
+| use when the answer is needed now | use for side effects, fan-out, integration |
+
+## CQRS and event sourcing
+
+<Flow title="CQRS with projections" height={290}
+  nodes={[
+    { id: 'cmd', label: 'Commands', kind: 'client', x: 90, y: 80, sub: 'PlaceOrder' },
+    { id: 'w', label: 'Write model', kind: 'db', x: 330, y: 80, sub: 'normalised / event store' },
+    { id: 'ev', label: 'Events', kind: 'stream', x: 560, y: 145 },
+    { id: 'r1', label: 'Order history view', kind: 'db', x: 820, y: 60, sub: 'denormalised' },
+    { id: 'r2', label: 'Search index', kind: 'search', x: 820, y: 230 },
+    { id: 'q', label: 'Queries', kind: 'client', x: 90, y: 230 },
+  ]}
+  edges={['cmd-w', 'w-ev', 'ev-r1:project', 'ev-r2:project', 'q~r1', 'q~r2']}
+  scenarios={[{ name: 'Flow', steps: ['cmd>w: Commands validate business rules against the write model.', 'w>ev: Every change emits an event.', 'ev>r1: Projections build read-optimised views (one per screen or query).', 'ev>r2: Another projection feeds search. Reads hit views that are slightly behind (eventual consistency).'] }]}
+/>
+
+- **CQRS:** separate models (often separate stores) for writes and reads. Worth it when read and write shapes differ a lot or scale very differently.
+- **Event sourcing:** the source of truth is the append-only event log (`OrderPlaced`, `ItemAdded`, `OrderShipped`); current state = replaying events (with snapshots). Gives a perfect audit trail and time travel; costs: event schema evolution, rebuilding projections, harder queries.
+
+<Deep title="Microservice pitfalls" level="Advanced" open>
+- **Distributed monolith:** services that must deploy together or call each other synchronously in long chains.
+- **Shared database** between services: hidden coupling; one schema change breaks others.
+- **Chatty APIs** and N+1 network calls.
+- **No contract testing** (consumer-driven contracts with Pact).
+- **Missing observability:** without tracing you can't debug.
+- **Data consistency** handled ad hoc instead of with sagas/outbox.
+</Deep>
+
+<Takeaways>
+- Split by business capability with data ownership; start modular.
+- Sync for answers you need now; events for side effects.
+- CQRS separates read/write models; event sourcing stores events as truth.
+- Watch for distributed monoliths and shared databases.
+</Takeaways>

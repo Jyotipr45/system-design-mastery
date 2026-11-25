@@ -1,0 +1,66 @@
+<Callout type="tldr">
+Three tools leaderless clusters use to stay correct and healthy. **Quorums:** with N replicas, write to W and read from R; if **R + W > N** every read overlaps the latest write. **Heartbeats + failure detectors** decide when a node is dead (the phi-accrual detector adapts to network jitter). **Gossip** spreads membership and state epidemically: each node periodically talks to a few random peers, and information reaches everyone in O(log N) rounds.
+</Callout>
+
+## Quorums
+
+<JavaFile path="hld/quorum/Demo.java" title="Stale reads for different R and W" />
+
+| N=3 config | Reads | Writes | Tolerates |
+|---|---|---|---|
+| R=1, W=3 | fastest | slowest, any node down blocks writes | 0 down for writes |
+| R=2, W=2 | balanced | balanced | 1 down for both |
+| R=3, W=1 | slow | fastest | 0 down for reads |
+| R=1, W=1 | fast | fast | but **stale reads possible** (R+W ≤ N) |
+
+<Callout type="warn" title="Quorums are not linearizability">
+Even with R + W > N, concurrent writes, sloppy quorums with hinted handoff, and failed writes that partially succeeded can produce surprising reads. Quorums give "you'll likely see the latest acknowledged write", not full linearizability. Cassandra's `LOCAL_QUORUM` is the common practical choice.
+</Callout>
+
+## Repairing divergence
+
+- **Read repair:** a read that sees replicas disagree writes the newest value back to stale ones (the demo does this).
+- **Hinted handoff:** if a replica is down, another node keeps the write as a "hint" and delivers it later.
+- **Anti-entropy:** background comparison of replicas using **Merkle trees** (hash trees) so only differing ranges are transferred.
+
+## Heartbeats and failure detection
+
+<Sequence title="Detecting a failed node"
+  participants={['Node A', 'Node B', 'Node C']}
+  messages={[
+    'Node A>Node B: heartbeat (every 1s)',
+    'Node B-->Node A: ack',
+    'Node A>Node C: heartbeat',
+    'note Node C: crashed / partitioned',
+    'note Node A: no ack for 3 intervals -> suspect C',
+    'Node A>Node B: indirect probe: can YOU reach C? | SWIM avoids false positives from one bad link',
+    'Node B-->Node A: no -> mark C dead, gossip it',
+  ]}
+/>
+
+You can't distinguish **dead** from **slow** over a network. Timeouts trade **false positives** (declaring healthy nodes dead → unnecessary failovers) against **detection time**. The **phi-accrual** detector (Cassandra, Akka) outputs a suspicion level based on the observed heartbeat interval distribution instead of a fixed timeout.
+
+## Gossip
+
+<Flow title="Gossip spreads a membership change" height={280}
+  nodes={[
+    { id: 'n1', label: 'N1', kind: 'server', x: 120, y: 140, sub: 'learns: N7 joined' },
+    { id: 'n2', label: 'N2', kind: 'server', x: 350, y: 50 },
+    { id: 'n3', label: 'N3', kind: 'server', x: 350, y: 230 },
+    { id: 'n4', label: 'N4', kind: 'server', x: 600, y: 30 },
+    { id: 'n5', label: 'N5', kind: 'server', x: 600, y: 140 },
+    { id: 'n6', label: 'N6', kind: 'server', x: 600, y: 250 },
+    { id: 'n7', label: 'N7', kind: 'server', x: 850, y: 140 },
+  ]}
+  edges={['n1-n2', 'n1-n3', 'n2-n4', 'n2-n5', 'n3-n6', 'n5-n7']}
+  scenarios={[{ name: 'Rounds', steps: ['n1>n2: Round 1: N1 tells two random peers.', 'n1>n3: (in parallel)', 'n2>n4: Round 2: every informed node tells two more.', 'n3>n6: Infection grows exponentially...', 'n5>n7: ...so all N nodes know in about log N rounds, with no central coordinator and tolerance to failures.'] }]}
+/>
+
+Used by Cassandra (membership, schema, load), Consul/Serf (SWIM), DynamoDB-style systems, and Bitcoin for transaction propagation.
+
+<Takeaways>
+- R + W > N for read-after-write overlap; tune for latency vs availability.
+- Read repair, hinted handoff, Merkle-tree anti-entropy fix divergence.
+- Heartbeats can't tell slow from dead; adaptive detectors help.
+- Gossip spreads state in O(log N) rounds without a coordinator.
+</Takeaways>

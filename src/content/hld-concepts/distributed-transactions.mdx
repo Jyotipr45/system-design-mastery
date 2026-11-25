@@ -1,0 +1,87 @@
+<Callout type="tldr">
+When one business operation spans **multiple services or databases** (order + payment + inventory), a single ACID transaction no longer exists. Options: **Two-Phase Commit (2PC)** (atomic but blocking and fragile), **Sagas** (a sequence of local transactions with **compensating actions**, orchestrated or choreographed), and the **Transactional Outbox** (reliably publish events with your DB change, no dual-write bug). Most microservice systems use **sagas + outbox + idempotent consumers**.
+</Callout>
+
+## The dual-write problem
+
+<Sequence title="Why 'save to DB then publish to Kafka' is broken"
+  participants={['Order svc', 'Orders DB', 'Kafka']}
+  messages={[
+    'Order svc>Orders DB: INSERT order (commit)',
+    'Order svc>Kafka: publish OrderCreated',
+    'note Order svc: crash between the two steps -> order exists, event never sent',
+    'note Kafka: or: publish first, DB commit fails -> event for an order that does not exist',
+  ]}
+/>
+
+## Fix 1: Transactional outbox
+
+<Flow title="Outbox pattern" height={290}
+  nodes={[
+    { id: 's', label: 'Order service', kind: 'service', x: 110, y: 145 },
+    { id: 'db', label: 'Orders DB', kind: 'db', x: 360, y: 145, sub: 'orders + outbox tables' },
+    { id: 'relay', label: 'Relay / CDC', kind: 'worker', x: 610, y: 145, sub: 'Debezium or poller' },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 850, y: 145 },
+  ]}
+  edges={['s-db:one local txn', 'db-relay:read outbox / WAL', 'relay-k:publish']}
+  scenarios={[{ name: 'Reliable publish', steps: ['s>db: In ONE local transaction: insert the order AND insert an OrderCreated row into the outbox table. Both or neither.', 'db>relay: A relay reads new outbox rows (polling) or tails the DB log (CDC with Debezium).', 'relay>k: Publishes to Kafka, then marks the row sent. It may publish twice after a crash, so consumers dedupe by event id.'] }]}
+/>
+
+```sql
+-- title: Outbox table
+CREATE TABLE outbox (
+  id            UUID PRIMARY KEY,         -- event id, used by consumers for dedup
+  aggregate_id  TEXT NOT NULL,            -- e.g. order id, also the Kafka key (ordering)
+  type          TEXT NOT NULL,            -- OrderCreated
+  payload       JSONB NOT NULL,
+  created_at    TIMESTAMPTZ DEFAULT now(),
+  published_at  TIMESTAMPTZ
+);
+```
+
+## Fix 2 (for the workflow): Sagas
+
+<Sequence title="Orchestrated saga: place order"
+  participants={['Orchestrator', 'Order', 'Payment', 'Inventory', 'Shipping']}
+  messages={[
+    'Orchestrator>Order: create order (PENDING)',
+    'Orchestrator>Payment: charge',
+    'Payment-->Orchestrator: charged',
+    'Orchestrator>Inventory: reserve items',
+    'Inventory-->Orchestrator: OUT OF STOCK',
+    'Orchestrator>Payment: COMPENSATE: refund | undo completed steps in reverse',
+    'Orchestrator>Order: COMPENSATE: mark CANCELLED',
+  ]}
+/>
+
+| | Orchestration | Choreography |
+|---|---|---|
+| How | a coordinator tells each service what to do next | services react to each other's events |
+| Visibility | the whole flow in one place | spread across services |
+| Coupling | services depend on the orchestrator | services depend on event contracts |
+| Good for | complex flows with many steps/branches | simple flows with few steps |
+| Tools | Temporal, Camunda, AWS Step Functions, a state machine | Kafka events |
+
+<Callout type="think">
+Designing a saga: **list the steps, and for each write its compensating action** (charge → refund, reserve → release, create → cancel). Order steps so that **hard-to-undo steps come last** (ship only after payment and stock are confirmed). Make every step and compensation **idempotent**, because messages get retried. Accept that intermediate states are visible (an order is PENDING for a moment).
+</Callout>
+
+## 2PC (and why it's rare in microservices)
+
+| Phase | What happens |
+|---|---|
+| Prepare | coordinator asks all participants "can you commit?"; they lock resources and vote yes/no |
+| Commit | if all yes, coordinator says commit; otherwise abort |
+
+Problems: participants **hold locks while waiting**; if the coordinator dies after prepare, participants are **stuck (blocking)**; latency of the slowest participant; many cloud services and brokers don't support XA. Still used inside single distributed databases (Spanner, CockroachDB use variants with consensus to avoid blocking).
+
+<Deep title="Isolation is the hard part of sagas" level="Advanced" open>
+Sagas give atomicity eventually but **no isolation**: other requests can see half-finished work (an order PENDING, money charged but stock not yet reserved). Countermeasures: **semantic locks** (status PENDING blocks conflicting actions), **commutative updates**, re-reading values before acting, and putting **pivot transactions** (point of no return) in the right place.
+</Deep>
+
+<Takeaways>
+- Dual writes lose data; use the outbox (or CDC) to publish reliably.
+- Sagas: local transactions + compensations, orchestrated or choreographed.
+- Idempotent steps everywhere; risky irreversible steps last.
+- 2PC is atomic but blocking; avoid it across microservices.
+</Takeaways>

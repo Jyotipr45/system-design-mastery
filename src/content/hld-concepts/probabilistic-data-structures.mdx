@@ -1,0 +1,49 @@
+<Callout type="tldr">
+When exact answers need too much memory, **probabilistic data structures** give approximate answers in tiny space. **Bloom filter**: "is X in the set?" with no false negatives and a tunable false-positive rate. **Count-Min Sketch**: "how often has X appeared?" (never underestimates). **HyperLogLog**: "how many distinct items?" with ~1 to 2% error in a few KB. Used in caches, databases, crawlers, analytics and stream processing.
+</Callout>
+
+## Bloom filter
+
+<BloomFilterSim />
+
+| Question | Exact (HashSet) | Bloom filter |
+|---|---|---|
+| Memory for 100M emails | ~5 to 10 GB | ~120 MB at 1% false positives |
+| "Definitely not in set" | yes | **yes (never wrong)** |
+| "In set" | certain | probably (false positives possible) |
+| Delete | yes | no (use a counting Bloom filter or Cuckoo filter) |
+
+Where it's used: LSM databases skip SSTables that can't contain a key (Cassandra, RocksDB); web crawlers skip seen URLs; caches avoid lookups for non-existent keys (cache penetration); "username taken?" pre-checks; Medium/Akamai to avoid caching one-hit wonders.
+
+<Formula note="Optimal sizing for n items at false-positive rate p">
+m = -n·ln(p) / (ln 2)²   bits,   k = (m / n)·ln 2   hash functions
+</Formula>
+
+## Count-Min Sketch
+
+A 2-D array of counters (d rows × w columns) with one hash per row. **Add:** increment one counter per row. **Estimate:** take the **minimum** across rows (collisions only inflate counts, so the minimum is the best estimate). Used for **heavy hitters / top-K** in streams (trending hashtags, hot keys detection, DDoS sources), usually with a small heap of the top candidates.
+
+## HyperLogLog
+
+Hash each item; look at the number of leading zeros. Seeing a hash with 20 leading zeros suggests you've seen around 2^20 distinct items. HLL keeps many registers (buckets) and combines them with a harmonic mean to cut variance. **Redis `PFADD`/`PFCOUNT`** uses 12 KB per counter for ~0.81% error. Mergeable: unique visitors per day can be merged into per week.
+
+<JavaFile path="hld/probabilistic/Demo.java" title="Bloom filter, Count-Min Sketch and HyperLogLog" />
+
+<Callout type="think">
+Reach for these when you hear **"billions of items"** combined with **"is it seen / how many / how often"** and **approximate is acceptable**. Then state the error bound and the memory saved. In interviews, a Bloom filter in a web crawler or a key-value store, and HyperLogLog for unique-visitor counts, are classic wins.
+</Callout>
+
+<Deep title="Related structures" level="Advanced" open>
+- **Cuckoo filter:** like Bloom, supports deletion, often smaller at low FP rates.
+- **Quotient filter:** cache-friendly, mergeable.
+- **t-digest / HDR histogram:** approximate percentiles (p99 latency) from streams; mergeable across servers.
+- **MinHash / LSH:** approximate similarity (near-duplicate documents, recommendations).
+- **Skip list:** probabilistic balanced structure (Redis sorted sets).
+</Deep>
+
+<Takeaways>
+- Bloom: membership with no false negatives.
+- Count-Min: frequency, never underestimates; top-K with a heap.
+- HyperLogLog: distinct counts in KB, mergeable.
+- Trade exactness for orders-of-magnitude memory savings.
+</Takeaways>
