@@ -1,0 +1,43 @@
+<Callout type="tldr">
+Going multi-region improves **availability** (survive a region outage), **latency** (serve users nearby) and **compliance** (data residency). Choose **active-passive** (one region serves, the other is a warm standby: simpler, failover RTO minutes, possible data loss) or **active-active** (all regions serve: best latency/availability, but you must handle **cross-region replication lag and write conflicts**). Route users with **GeoDNS/anycast**, and pick per data type: **single home region per user/tenant**, multi-leader with conflict resolution, or a globally consistent database (Spanner, CockroachDB) at a latency cost.
+</Callout>
+
+<Flow title="Active-active with home regions" height={340}
+  nodes={[
+    { id: 'in', label: 'Users in India', kind: 'user', x: 80, y: 90 },
+    { id: 'eu', label: 'Users in Europe', kind: 'user', x: 80, y: 260 },
+    { id: 'dns', label: 'GeoDNS / anycast', kind: 'dns', x: 280, y: 175 },
+    { id: 'r1', label: 'ap-south-1', kind: 'server', x: 520, y: 90, sub: 'app + DB' },
+    { id: 'r2', label: 'eu-west-1', kind: 'server', x: 520, y: 260, sub: 'app + DB' },
+    { id: 'rep', label: 'Async replication', kind: 'stream', x: 800, y: 175, sub: 'per-tenant home region' },
+  ]}
+  edges={['in-dns', 'eu-dns', 'dns-r1', 'dns-r2', 'r1-rep', 'r2-rep']}
+  scenarios={[
+    { name: 'Normal', steps: ['in>dns>r1: Indian users are routed to Mumbai; their data\'s home region is Mumbai, so writes are local and fast.', 'eu>dns>r2: European users write in Ireland (also satisfies EU data residency).', 'r1>rep: Data is replicated asynchronously for disaster recovery and cross-region reads.'] },
+    { name: 'Region outage', steps: ['@r1: Mumbai fails health checks.', 'dns>r2: DNS/anycast shifts Indian traffic to Ireland (higher latency, but up).', '@r2: Ireland promotes its replica of Indian users\' data; writes acknowledged in Mumbai but not yet replicated may be lost (RPO = replication lag).'] },
+  ]}
+/>
+
+## Decisions
+
+| Question | Options |
+|---|---|
+| Who serves traffic? | active-passive vs active-active |
+| Where are writes accepted? | home region per user/tenant (no conflicts) / any region (conflicts: LWW, CRDTs, app merges) / global consensus DB (strong, slower writes) |
+| Replication | async (low latency, RPO > 0) vs sync (RPO 0, cross-region latency on writes) |
+| Failover | automated vs human-triggered; how to fail back |
+| Shared global data | config, user directory: replicate read-mostly; single global writer |
+
+<Callout type="think">
+Start from requirements: **RTO and RPO targets, latency goals, data residency laws.** Most companies are best served by active-passive or "active-active with home regions" rather than fully multi-master writes, which bring conflict resolution into every feature.
+</Callout>
+
+<Deep title="Practice failover" level="Advanced" open>
+A failover you've never run won't work. Run game days (Netflix Chaos Kong), keep the passive region warm (running a little traffic), automate DNS/traffic shifting, and make sure capacity exists to absorb a full region's load (N+1 regions or burst autoscaling).
+</Deep>
+
+<Takeaways>
+- Multi-region for availability, latency, residency.
+- Active-passive is simpler; active-active needs conflict strategy (home regions help).
+- Define RTO/RPO; rehearse failovers.
+</Takeaways>

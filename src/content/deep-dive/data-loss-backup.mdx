@@ -1,0 +1,49 @@
+<Callout type="tldr">
+Prevent data loss with layers: **replication** (survives machine/AZ failure, but replicates mistakes too), **backups** (snapshots + continuous WAL archiving for **point-in-time recovery**), **immutability** (object lock, versioning, append-only logs), **separate accounts/regions** for backups (ransomware, accidental deletion), and **regularly tested restores**. Define **RPO** (how much data you can lose) and **RTO** (how long recovery may take) and design to them.
+</Callout>
+
+## Replication is not a backup
+
+| Event | Replication helps? | Backup helps? |
+|---|---|---|
+| Disk / server failure | yes | yes (slower) |
+| AZ outage | yes (multi-AZ) | yes |
+| Region outage | if cross-region | if stored cross-region |
+| `DELETE FROM orders` without WHERE | **no**, replicated instantly | **yes**, restore to just before |
+| Corrupting bug writes bad data for a week | no | yes, PITR or older snapshot |
+| Ransomware / compromised account | no | only if backups are isolated and immutable |
+
+## RPO and RTO
+
+| Strategy | RPO | RTO | Cost |
+|---|---|---|---|
+| Nightly snapshot | up to 24 h | hours | low |
+| Snapshot + WAL archiving (PITR) | seconds to minutes | 30 min to hours | moderate |
+| Warm standby replica + PITR | seconds | minutes | higher |
+| Multi-region active-active | ~0 to seconds | near 0 | highest |
+
+<Flow title="Point-in-time recovery" height={280}
+  nodes={[
+    { id: 'db', label: 'Primary DB', kind: 'db', x: 110, y: 140 },
+    { id: 'snap', label: 'Daily snapshot', kind: 'storage', x: 380, y: 50, sub: 'base backup' },
+    { id: 'wal', label: 'WAL archive', kind: 'storage', x: 380, y: 230, sub: 'continuous, every few s' },
+    { id: 'vault', label: 'Backup account', kind: 'lock', x: 640, y: 140, sub: 'other region, object lock' },
+    { id: 'new', label: 'Restored DB', kind: 'db', x: 880, y: 140, sub: 'state at 14:31:59' },
+  ]}
+  edges={['db-snap', 'db-wal', 'snap-vault', 'wal-vault', 'vault-new']}
+  scenarios={[{ name: 'Undo a bad DELETE at 14:32', steps: ['db>snap: A base snapshot is taken daily.', 'db>wal: Every committed change is archived continuously.', 'snap>vault: Copies go to an isolated account/region with immutability.', 'vault>new: Restore the snapshot, then replay WAL up to 14:31:59, one second before the mistake. Export the deleted rows back to production.'] }]}
+/>
+
+## Checklist
+
+- 3-2-1 rule: 3 copies, 2 media/systems, 1 off-site (and isolated).
+- Encrypt backups; restrict who can delete them; enable versioning/object lock.
+- **Test restores** regularly (automated restore + checksum + app smoke test). An untested backup is a hope, not a plan.
+- Back up more than databases: object storage (versioning), configuration, secrets, infrastructure as code.
+- Soft deletes and delayed hard deletes for user-facing data.
+
+<Takeaways>
+- Replication ≠ backup: mistakes replicate.
+- Snapshots + WAL archiving give PITR; isolate and make backups immutable.
+- Set RPO/RTO and test restores.
+</Takeaways>

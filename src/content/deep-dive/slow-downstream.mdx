@@ -1,0 +1,41 @@
+<Callout type="tldr">
+A **slow** dependency is more dangerous than a **dead** one: calls don't fail, they **hang**, holding threads, connections and memory until your whole service stalls (cascading failure). Defences: aggressive **timeouts** (and deadline propagation), **bulkheads** (separate, bounded pools per dependency), **circuit breakers** that trip on slow calls too, **fallbacks**, **load shedding** and **backpressure**, plus hedged requests for tail latency.
+</Callout>
+
+<Sequence title="How a slow dependency takes you down"
+  participants={['Users', 'Your service (200 threads)', 'Recommendations (slow)']}
+  messages={[
+    'Users>Your service (200 threads): 500 req/s',
+    'Your service (200 threads)>Recommendations (slow): call, normally 20 ms',
+    'note Recommendations (slow): degrades to 10 s per call',
+    'note Your service (200 threads): every thread blocks waiting -> pool exhausted in < 1 s',
+    'Users>Your service (200 threads): checkout requests queue up and time out too',
+    'note Users: the whole site is down because of a non-critical feature',
+  ]}
+/>
+
+## Defences
+
+| Defence | Effect |
+|---|---|
+| **Timeout** (e.g. 300 ms for recommendations) | caps how long each call can hold a thread |
+| **Bulkhead** (max 20 concurrent calls to recommendations) | the slow dependency can only consume its own slice |
+| **Circuit breaker with slow-call threshold** | after X% of calls exceed Y ms, stop calling for a while |
+| **Fallback** | show popular items instead of personalised ones |
+| **Async / non-blocking I/O** | waiting doesn't consume threads (WebClient, virtual threads) |
+| **Load shedding** | reject excess early with 503 when queues grow |
+| **Hedged requests** | for idempotent reads, send a second request if the first is slower than p95; take the first reply |
+
+<JavaFile path="hld/resilience/Demo.java" title="Circuit breaker and bulkhead in action" />
+
+<Callout type="interview" title="Sample answer">
+*"Slow is worse than down because it ties up resources. Every downstream call gets a timeout based on its latency budget, its own bulkhead so it can't starve other work, and a circuit breaker that also trips on slow calls. Non-critical calls have fallbacks. I'd also make the call async where possible and watch p99 latency and pool saturation as alerts."*
+</Callout>
+
+See [Fault tolerance](/m/hld-concepts/fault-tolerance).
+
+<Takeaways>
+- Slow dependencies exhaust threads and cascade.
+- Timeout + bulkhead + breaker (slow-call aware) + fallback.
+- Async I/O, shedding and hedging for tail latency.
+</Takeaways>

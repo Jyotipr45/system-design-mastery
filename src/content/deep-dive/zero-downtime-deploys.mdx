@@ -1,0 +1,40 @@
+<Callout type="tldr">
+Zero-downtime deployment combines a **rollout strategy** (**rolling**, **blue-green**, **canary** with automated rollback on metrics), **health/readiness checks** with **graceful shutdown** (drain in-flight requests), **backward-compatible APIs and events** (old and new versions run side by side), and **expand-contract schema migrations** so the database works with both versions at every step. Feature flags decouple deploy from release.
+</Callout>
+
+## Rollout strategies
+
+| Strategy | How | Rollback | Cost |
+|---|---|---|---|
+| Rolling | replace instances a few at a time | roll forward/back gradually | cheap; mixed versions for a while |
+| Blue-green | full new environment, switch traffic at the LB | instant switch back | 2x capacity during deploy |
+| Canary | send 1% → 5% → 25% → 100% to the new version, watch metrics | automatic if error/latency SLOs breach | needs good observability |
+| Feature flags | deploy dark, enable per user/percentage | flip off | flag debt |
+
+## Expand-contract schema changes
+
+<Steps>
+<Step title="Expand">Add the new column/table, nullable or with a default. Old code ignores it. (Avoid locking operations on big tables: use online DDL tools.)</Step>
+<Step title="Dual write">Deploy code that writes both old and new columns, still reads old.</Step>
+<Step title="Backfill">Migrate existing rows in throttled batches.</Step>
+<Step title="Switch reads">Deploy code that reads the new column (behind a flag if risky).</Step>
+<Step title="Stop old writes">Deploy code that only uses the new column.</Step>
+<Step title="Contract">Drop the old column once no deployed version uses it.</Step>
+</Steps>
+
+<Callout type="warn" title="Classic outage causes">
+Renaming a column in one step (old instances crash), adding a NOT NULL column without default on a huge table (long lock), changing an event's field type (old consumers fail), and killing pods without draining (in-flight requests get 502s).
+</Callout>
+
+## Graceful shutdown checklist
+
+- Readiness probe fails first → LB stops sending new requests.
+- Wait for in-flight requests to finish (Spring Boot `server.shutdown=graceful`, timeout per phase).
+- Stop consuming from queues, commit offsets, close connections.
+- Kubernetes: `preStop` hook sleep so endpoints update before SIGTERM handling.
+
+<Takeaways>
+- Rolling/blue-green/canary with metric-driven rollback.
+- Graceful drain + readiness probes.
+- Backward-compatible contracts; expand → migrate → contract for schemas.
+</Takeaways>

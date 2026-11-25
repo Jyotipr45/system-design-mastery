@@ -1,0 +1,40 @@
+<Callout type="tldr">
+Debug a p99 spike systematically: **(1) scope it** (which endpoints, regions, instances, customers; since when), **(2) correlate with changes** (deploys, config, traffic shape, dependency incidents), **(3) follow the request** with distributed traces to find the slow span, **(4) check resources** with USE (CPU, memory/GC pauses, thread and connection pools, disk, network), **(5) mitigate first** (rollback, scale, shed, failover), then find the root cause and add a guardrail.
+</Callout>
+
+## Investigation flow
+
+<Steps>
+<Step title="Confirm and scope">Is p99 up but p50 flat (tail problem: GC, locks, a slow shard, noisy neighbour) or everything up (overload, dependency)? One endpoint or all? One AZ/instance or all?</Step>
+<Step title="What changed?">Deploys, feature flags, config, data growth, a new big customer, cron jobs, cache evictions, traffic pattern (bots).</Step>
+<Step title="Traces">Open slow traces: which span dominates? Your code, the DB, a downstream API, or waiting for a pool?</Step>
+<Step title="Resources (USE)">CPU saturation, GC pause logs, heap, thread pool queue length, DB connection pool wait time, DB slow query log, lock waits, disk I/O, network retransmits.</Step>
+<Step title="Dependencies">Downstream p99, error rates, retries (retry storms inflate latency), cache hit rate drops.</Step>
+<Step title="Mitigate, then fix">Roll back, scale out, enable fallbacks, shed load. Then root cause, fix, and add an alert/test to catch it earlier.</Step>
+</Steps>
+
+## Usual suspects
+
+| Suspect | Signal |
+|---|---|
+| GC pauses / memory pressure | GC logs show long stop-the-world pauses aligning with spikes |
+| Connection pool exhaustion | requests waiting on `getConnection`; pool at max |
+| Slow queries / missing index / plan change | DB slow log, `EXPLAIN` changed after stats update |
+| Lock contention | thread dumps show BLOCKED threads on one lock; DB lock waits |
+| Cache hit rate drop | cache evictions spike, DB reads spike |
+| Hot shard / noisy neighbour | one instance or partition much slower |
+| Retry storm | request count to dependencies multiplied |
+| Cold starts / JIT | spikes right after deploys or scale-outs |
+| Network | retransmits, cross-AZ calls, DNS resolution delays |
+
+<Callout type="interview" title="Sample answer">
+*"First I'd scope it on dashboards: which endpoints and instances, p99 vs p50, and since when, and line that up with deploys and config changes. Then I'd pull traces for slow requests to see which span grew. Depending on that, I'd check GC pauses, pool saturation, slow queries or downstream latency. I'd mitigate first, by rolling back or scaling or shedding, and then do the root cause analysis and add an alert for the leading indicator."*
+</Callout>
+
+See [Monitoring, logging, tracing](/m/hld-concepts/monitoring-logging).
+
+<Takeaways>
+- Scope → changes → traces → resources → dependencies.
+- Know the usual suspects: GC, pools, queries, locks, cache, hot shards, retries.
+- Mitigate first, root-cause second, guardrail third.
+</Takeaways>

@@ -1,0 +1,40 @@
+<Callout type="tldr">
+Clocks on different machines disagree (by milliseconds normally, sometimes seconds), drift, and can **jump backwards** after NTP corrections. So **don't use wall-clock timestamps to order events across machines** or to decide which write wins without care. Use **logical clocks** (Lamport, vector clocks), **hybrid logical clocks** (HLC), **server-assigned sequence numbers**, or bounded-uncertainty time (Spanner's **TrueTime**). Use **monotonic clocks** for measuring durations and timeouts.
+</Callout>
+
+## What goes wrong
+
+<Sequence title="Last-write-wins with skewed clocks"
+  participants={['Client A', 'Node 1 (clock +3s fast)', 'Node 2 (correct)', 'Replica state']}
+  messages={[
+    'Client A>Node 1 (clock +3s fast): set x = 1 at real 10:00:00 | stamped 10:00:03',
+    'Client A>Node 2 (correct): set x = 2 at real 10:00:01 | stamped 10:00:01, the LATER write',
+    'note Replica state: LWW keeps x = 1 because 10:00:03 > 10:00:01',
+    'note Replica state: the newer write was silently lost',
+  ]}
+/>
+
+## Tools
+
+| Tool | Guarantees | Used in |
+|---|---|---|
+| Monotonic clock (`System.nanoTime`) | never goes backwards on one machine | measuring durations, timeouts, rate limiters |
+| Lamport clock | if A happened-before B then L(A) < L(B) | total ordering of events |
+| Vector clock | detects concurrency (neither before the other) | Dynamo-style conflict detection |
+| Hybrid logical clock | close to physical time + causality | CockroachDB, MongoDB |
+| TrueTime (interval + commit wait) | real-time ordering with bounded uncertainty | Google Spanner |
+| Sequencer / per-entity version | total order within a scope | chat seq numbers, exchanges, Kafka offsets |
+
+<Callout type="think">
+Ask: **"Am I using time for duration, for display, or for ordering/conflict resolution?"** Duration → monotonic clock. Display → wall clock is fine. Ordering across machines → logical clocks, versions or a sequencer. Also defend generators that embed time ([Snowflake](/m/hld-problems/unique-id-generator)) against backward jumps.
+</Callout>
+
+<Deep title="Lamport clock rules" level="Advanced" open>
+Each process keeps a counter. On every local event: counter++. When sending: attach the counter. On receiving a message with value m: counter = max(counter, m) + 1. Ties broken by process id give a total order consistent with causality. Vector clocks extend this to one counter per process so you can tell "concurrent" apart from "before".
+</Deep>
+
+<Takeaways>
+- Wall clocks skew and jump; don't order distributed events by them.
+- Monotonic clocks for durations; logical/hybrid clocks or sequencers for order.
+- LWW with skewed clocks silently loses writes.
+</Takeaways>
