@@ -1,0 +1,65 @@
+<Callout type="tldr">
+Hotel booking is about **date-range availability**. Use **half-open ranges** [check-in, check-out) so a guest leaving on the 24th doesn't block one arriving on the 24th. Two ranges overlap iff `a.start < b.end && b.start < a.end`. Keep each room's bookings in a **TreeMap by check-in date** so an overlap check only looks at neighbours (O(log n)), and make check-and-insert atomic with a **per-room lock**.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Book a specific room or any room of a type? Search by date range and type? Cancellation policy? Check-in/out flow? Overbooking allowed? Pricing per night, seasonal?* Most of the difficulty is in the **interval logic** and the **concurrent booking** of the last room.
+</Callout>
+
+## The overlap rule
+
+<Flow title="Half-open interval overlap" height={230}
+  nodes={[
+    { id: 'a', label: 'Asha 20-24', kind: 'user', x: 200, y: 60 },
+    { id: 'm', label: 'Meera 24-25', kind: 'user', x: 560, y: 60, sub: 'no overlap' },
+    { id: 'r', label: 'Ravi 22-26', kind: 'user', x: 380, y: 180, sub: 'overlaps Asha' },
+  ]}
+  edges={['a~r', 'a~m']}
+  scenarios={[{ name: 'Check', steps: ['a>r: 20 < 26 and 22 < 24: overlap. Ravi needs a different room.', 'a>m: Is 24 < 24? No. So no overlap: Meera can take the same room the day Asha leaves.'] }]}
+/>
+
+<Formula note="Two half-open ranges [s1, e1) and [s2, e2)">
+overlap  ⇔  s1 &lt; e2  AND  s2 &lt; e1
+</Formula>
+
+## Model
+
+<ClassDiagram title="Hotel booking"
+  classes={[
+    { name: 'Hotel', x: 10, y: 10, w: 230, fields: ['- rooms: Map', '- bookings: Map'], methods: ['+ search(type, stay)', '+ book(guest, type, stay)', '+ cancel(id)'] },
+    { name: 'Room', x: 310, y: 10, w: 250, fields: ['number, type', '- calendar: TreeMap<checkIn, Booking>', '- lock'], methods: ['+ isFree(stay): O(log n)'] },
+    { name: 'Stay', kind: 'record', x: 620, y: 10, w: 170, fields: ['checkIn, checkOut'], methods: ['+ overlaps(other)', '+ nights()'] },
+    { name: 'Booking', kind: 'record', x: 310, y: 230, w: 250, fields: ['id, guest, room, stay', 'amount, status'] },
+    { name: 'RoomType', kind: 'enum', x: 10, y: 230, fields: ['SINGLE, DOUBLE, SUITE', 'perNight'] },
+  ]}
+  relations={[
+    { from: 'Hotel', to: 'Room', type: 'composition', toCard: '*' },
+    { from: 'Room', to: 'Booking', type: 'aggregation', toCard: '*' },
+    { from: 'Booking', to: 'Stay', type: 'association' },
+    { from: 'Room', to: 'RoomType', type: 'association' },
+  ]}
+/>
+
+## Why a TreeMap?
+
+Bookings for one room never overlap each other, so sorted by check-in they are also sorted by check-out. To test a new stay you only need to check the booking that starts **just before** it (`floorEntry`) and the one that starts **just after** (`ceilingEntry`). That's O(log n) instead of scanning the whole year.
+
+## Code
+
+<JavaFolder dir="lld/hotel" title="Hotel booking: full implementation" />
+
+<Deep title="Concurrency: search is optimistic, booking re-checks" level="Intermediate" open>
+`search` returns candidates without holding locks for long. `book` then locks each candidate room and **re-checks** `isFree` under the lock before inserting (someone may have taken it in between). Different rooms book in parallel; the demo races 30 guests for one suite and exactly one wins. In a database you'd use an exclusion constraint (PostgreSQL `EXCLUDE USING gist` on a daterange) or a row lock per room, or a per-date inventory table with conditional decrements.
+</Deep>
+
+<Deep title="Inventory by type instead of by room" level="Advanced">
+Large hotels/OTAs often sell **room types**, assigning the physical room at check-in. Then availability is a per-(type, date) counter: book = decrement every night's counter if all are positive (in one transaction). That's simpler for search and is how [Airbnb/booking HLD](/m/hld-problems/airbnb) scales.
+</Deep>
+
+<Takeaways>
+- Half-open ranges, overlap = s1 &lt; e2 and s2 &lt; e1.
+- TreeMap per room for O(log n) availability.
+- Lock per room, re-check before insert.
+</Takeaways>

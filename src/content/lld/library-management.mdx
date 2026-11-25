@@ -1,0 +1,64 @@
+<Callout type="tldr">
+The single most important modelling decision: separate **Book** (the title: ISBN, author) from **BookCopy** (a physical item with a barcode and a status). Loans, reservations and fines attach to copies and members. Member types carry **limits** (max loans, loan days), fines are a **strategy**, and "your reserved book is ready" is an **observer** notification.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Search by title/author? Multiple copies? Member types with different limits? Reservations (holds) and a waitlist? Fines? Renewals? Lost books? Multiple branches?* Then draw the nouns. If you model "Book" with a status field, you cannot represent 3 copies of the same title where 2 are loaned. That's why Book vs BookCopy matters.
+</Callout>
+
+## Step 2: Model
+
+<ClassDiagram title="Library management"
+  classes={[
+    { name: 'Library', x: 10, y: 10, w: 250, fields: ['- copiesByIsbn, members', '- activeLoans, reservations', '- finePolicy, clock'], methods: ['+ checkout(member, isbn): Loan', '+ returnCopy(barcode): fine', '+ reserve(member, isbn)', '+ searchByTitle(q)'] },
+    { name: 'Book', kind: 'record', x: 330, y: 10, fields: ['isbn, title, author'] },
+    { name: 'BookCopy', x: 330, y: 150, fields: ['barcode, status', 'reservedFor'] },
+    { name: 'Member', kind: 'record', x: 600, y: 10, w: 180, fields: ['id, name, type'] },
+    { name: 'MemberType', kind: 'enum', x: 600, y: 150, w: 180, fields: ['STUDENT(3, 14d)', 'FACULTY(10, 30d)'] },
+    { name: 'Loan', kind: 'record', x: 10, y: 290, w: 240, fields: ['id, copy, member', 'issuedAt, dueAt'] },
+    { name: 'FinePolicy', kind: 'interface', x: 330, y: 300, w: 220, methods: ['+ fine(overdue, type)'] },
+  ]}
+  relations={[
+    { from: 'BookCopy', to: 'Book', type: 'association', label: 'copy of', fromCard: '*' },
+    { from: 'Library', to: 'BookCopy', type: 'composition', toCard: '*' },
+    { from: 'Library', to: 'Loan', type: 'aggregation', toCard: '*' },
+    { from: 'Member', to: 'MemberType', type: 'association' },
+    { from: 'Library', to: 'FinePolicy', type: 'association' },
+  ]}
+/>
+
+<StateMachine title="BookCopy status" height={280}
+  states={[
+    { id: 'AVAILABLE', x: 130, y: 140, initial: true, color: '#34d399' },
+    { id: 'LOANED', x: 450, y: 60 },
+    { id: 'RESERVED', x: 450, y: 220, color: '#f59e0b' },
+    { id: 'LOST', x: 780, y: 60, final: true, color: '#f87171' },
+  ]}
+  transitions={['AVAILABLE>LOANED: checkout', 'LOANED>AVAILABLE: return (no waitlist)', 'LOANED>RESERVED: return (waitlist)', 'RESERVED>LOANED: reserved member checks out', 'LOANED>LOST: report lost']}
+/>
+
+## Code
+
+<JavaFolder dir="lld/library" title="Library management: full implementation" />
+
+<Deep title="Design notes" level="Intermediate" open>
+- **Limits in the enum:** `MemberType.STUDENT(3, 14)` keeps policy data together, and adding a type is one line.
+- **Reservations:** a FIFO queue per ISBN. On return, the copy goes to the next member in line as RESERVED for them, and an event notifies them.
+- **Time is injected** so the demo fast-forwards 17 days to test a late fine.
+- **Concurrency:** `synchronized` methods suffice for a single library service; a multi-branch system would put loans in a database with unique constraints (one active loan per barcode).
+</Deep>
+
+## Extensions
+
+- Renewals (only if nobody reserved the title), reservation expiry (pick up within 3 days).
+- Multiple branches: `Branch` owns copies; transfers between branches.
+- Search: an index by title/author words, or a search engine for large catalogues.
+- Lost/damaged: fine = replacement cost, copy status LOST.
+
+<Takeaways>
+- Book (title) vs BookCopy (physical item) is the key modelling choice.
+- Member type enum holds limits; fines are a strategy.
+- Reservations are a per-title FIFO queue with notifications.
+</Takeaways>

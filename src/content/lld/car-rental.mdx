@@ -1,0 +1,64 @@
+<Callout type="tldr">
+Car rental = **inventory over time**, like a hotel, but for vehicles at **branches**, with a **reservation lifecycle** (BOOKED → PICKED_UP → RETURNED, or CANCELLED) and **pricing as a strategy** (hourly with a daily cap here). Book a vehicle with **per-vehicle locking** and a re-check of time-window overlap, so two customers never get the same car for overlapping periods.
+</Callout>
+
+<Callout type="info" title="A full project version exists">
+You already built a complete, layered version of this problem with controllers, services, repositories, logging, an HTTP API and 42 tests: [car-rental-system-lld on GitHub](https://github.com/Jyotipr45/car-rental-system-lld). This lesson is the compact interview version.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Branches? Vehicle categories? Hourly or daily pricing? Pick up at one branch and drop at another? Late return fees? Driver verification? Insurance add-ons?* Then identify the shared pattern with hotel and movie booking: **a resource, a time window, and no overlaps.**
+</Callout>
+
+## Model
+
+<ClassDiagram title="Car rental"
+  classes={[
+    { name: 'CarRental', x: 10, y: 10, w: 250, fields: ['- fleet, reservations', '- byVehicle: Map<id, List<Reservation>>', '- locks: per vehicle', '- pricing: PricingStrategy'], methods: ['+ available(branch, cat, period)', '+ reserve(customer, branch, cat, period)', '+ transition(id, status)'] },
+    { name: 'Vehicle', kind: 'record', x: 330, y: 10, w: 200, fields: ['id, model, category, branch'] },
+    { name: 'Period', kind: 'record', x: 590, y: 10, w: 180, fields: ['from, to'], methods: ['+ overlaps(o)', '+ hours()'] },
+    { name: 'Reservation', kind: 'record', x: 330, y: 190, w: 220, fields: ['id, customer, vehicle', 'period, quote, status'] },
+    { name: 'PricingStrategy', kind: 'interface', x: 10, y: 260, w: 220, methods: ['+ price(category, period)'] },
+    { name: 'DailyCappedPricing', x: 10, y: 380, w: 200 },
+  ]}
+  relations={[
+    { from: 'CarRental', to: 'Vehicle', type: 'aggregation', toCard: '*' },
+    { from: 'CarRental', to: 'Reservation', type: 'composition', toCard: '*' },
+    { from: 'Reservation', to: 'Period', type: 'association' },
+    { from: 'CarRental', to: 'PricingStrategy', type: 'association' },
+    { from: 'DailyCappedPricing', to: 'PricingStrategy', type: 'implements' },
+  ]}
+/>
+
+<StateMachine title="Reservation lifecycle" height={260}
+  states={[
+    { id: 'BOOKED', x: 130, y: 130, initial: true },
+    { id: 'PICKED_UP', label: 'PICKED UP', x: 450, y: 130 },
+    { id: 'RETURNED', x: 770, y: 70, final: true, color: '#34d399' },
+    { id: 'CANCELLED', x: 450, y: 240, final: true, color: '#f87171' },
+  ]}
+  transitions={['BOOKED>PICKED_UP: pickup', 'BOOKED>CANCELLED: cancel', 'PICKED_UP>RETURNED: return']}
+/>
+
+## Code
+
+<JavaFolder dir="lld/carrental" title="Car rental: compact implementation" />
+
+## The "resource × time window" family
+
+| Problem | Resource | Lock granularity | Overlap structure |
+|---|---|---|---|
+| Hotel | room | per room | TreeMap by check-in |
+| Car rental | vehicle | per vehicle | list or TreeMap of periods |
+| Meeting rooms | room | per room | interval tree / sorted list |
+| Movie booking | seat in a show | per show | seat → state map |
+
+Recognising this family lets you reuse one mental model across four interview questions.
+
+<Takeaways>
+- Same shape as hotel booking: resource, period, no overlap.
+- Per-vehicle lock + re-check; pricing strategy; explicit lifecycle.
+- See the full project for the layered, production-style version.
+</Takeaways>

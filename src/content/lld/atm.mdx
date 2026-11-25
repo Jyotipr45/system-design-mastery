@@ -1,0 +1,57 @@
+<Callout type="tldr">
+An ATM combines two patterns. The **session** is a **State machine** (IDLE → CARD_INSERTED → AUTHENTICATED, LOCKED after 3 wrong PINs) so illegal actions are rejected. **Cash dispensing** is a **Chain of Responsibility** of note dispensers (2000 → 500 → 200 → 100): each gives as many notes as it can and passes the remainder on. Plan the notes first, debit the bank, and only then commit the notes.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Operations (withdraw, balance, deposit, transfer, PIN change)? Denominations and limits? What if the ATM can't make the exact amount? How many PIN attempts? What if the bank debit succeeds but dispensing fails?* That last one is the senior question: the order of operations and compensation.
+</Callout>
+
+## Step 2: Session states
+
+<StateMachine title="ATM session" height={300}
+  states={[
+    { id: 'IDLE', x: 110, y: 150, initial: true },
+    { id: 'CARD_INSERTED', label: 'CARD INSERTED', x: 400, y: 150 },
+    { id: 'AUTHENTICATED', x: 700, y: 70, color: '#34d399' },
+    { id: 'LOCKED', x: 700, y: 240, final: true, color: '#f87171' },
+  ]}
+  transitions={['IDLE>CARD_INSERTED: insert card', 'CARD_INSERTED>CARD_INSERTED: wrong PIN (attempt < 3)', 'CARD_INSERTED>AUTHENTICATED: correct PIN', 'CARD_INSERTED>LOCKED: 3rd wrong PIN', 'AUTHENTICATED>AUTHENTICATED: withdraw / balance', 'AUTHENTICATED>IDLE: eject']}
+/>
+
+## Step 3: Dispensing chain
+
+<Flow title="Withdraw 6700" height={240}
+  nodes={[
+    { id: 'a', label: 'Rs 6700', kind: 'client', x: 80, y: 120 },
+    { id: 'n2000', label: '2000 x2', kind: 'storage', x: 280, y: 120, sub: 'gives 2, rest 2700' },
+    { id: 'n500', label: '500 x4', kind: 'storage', x: 480, y: 120, sub: 'gives 4, rest 700' },
+    { id: 'n200', label: '200 x10', kind: 'storage', x: 680, y: 120, sub: 'gives 3, rest 100' },
+    { id: 'n100', label: '100 x5', kind: 'storage', x: 880, y: 120, sub: 'gives 1, rest 0' },
+  ]}
+  edges={['a-n2000', 'n2000-n500', 'n500-n200', 'n200-n100']}
+  scenarios={[{ name: 'Plan', steps: ['a>n2000: Start with the largest note; it has only 2 notes, so it gives 4000.', 'n2000>n500: 2700 left; the 500 dispenser gives all 4 (2000).', 'n500>n200: 700 left; 3 x 200.', 'n200>n100: 100 left; 1 x 100. Rest 0: the plan succeeds and only now are counts committed.'] }]}
+/>
+
+## Order of operations
+
+1. Validate state and amount (multiple of 100, ATM has enough total cash).
+2. **Plan** the notes without changing counts. If impossible, reject.
+3. **Debit** the bank account.
+4. **Commit** the plan (decrement note counts) and physically dispense.
+5. If the hardware fails after the debit, issue a **reversal** to the bank (compensation) and log it for reconciliation.
+
+## Code
+
+<JavaFolder dir="lld/atm" title="ATM: full implementation" />
+
+<Deep title="Is greedy always right?" level="Advanced">
+With limited note counts, greedy can fail when a solution exists (e.g. only 500 and 200 notes, amount 600: greedy takes a 500, then cannot make 100, but 3×200 works). A robust ATM tries greedy first, then falls back to a small search/DP over note counts. Real ATMs also prefer to keep a mix of notes, which is just another strategy.
+</Deep>
+
+<Takeaways>
+- State pattern for the session; Chain of Responsibility for cash.
+- Plan, debit, commit, with compensation on hardware failure.
+- Validate amounts and lock the card after repeated wrong PINs.
+</Takeaways>
