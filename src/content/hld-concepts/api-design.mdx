@@ -1,0 +1,74 @@
+<Callout type="tldr">
+Good APIs are **predictable, evolvable and safe to retry**. For **REST**: nouns as resources, HTTP methods for actions, proper status codes, **cursor pagination**, **idempotency keys** for POSTs, versioning, consistent errors. **gRPC**: fast binary contracts for service-to-service calls and streaming. **GraphQL**: clients ask for exactly the fields they need, good for varied frontends. In interviews, write 3 to 6 key endpoints with request and response shapes.
+</Callout>
+
+## REST in one table
+
+| Action | Method + path | Success | Notes |
+|---|---|---|---|
+| Create order | `POST /v1/orders` + `Idempotency-Key` | 201 + Location | retry-safe with the key |
+| Get order | `GET /v1/orders/{id}` | 200 | cacheable, ETag |
+| List a user's orders | `GET /v1/users/{id}/orders?limit=20&cursor=abc` | 200 | cursor pagination |
+| Replace | `PUT /v1/orders/{id}` | 200 | idempotent |
+| Partial update | `PATCH /v1/orders/{id}` | 200 | send only changed fields |
+| Cancel (an action) | `POST /v1/orders/{id}/cancel` | 200 / 409 | state transitions as sub-resources |
+| Delete | `DELETE /v1/orders/{id}` | 204 | idempotent |
+
+<Callout type="think">
+For each endpoint ask: **"What happens if the client retries it?"** (make it idempotent), **"How will this list grow?"** (paginate with cursors), **"How will this change in a year?"** (versioning, additive fields), and **"What can go wrong, and how does the client know?"** (status codes + structured errors).
+</Callout>
+
+## Pagination
+
+| | Offset (`?page=5&size=20`) | Cursor (`?cursor=eyJpZCI6...`) |
+|---|---|---|
+| How | `LIMIT 20 OFFSET 80` | `WHERE id < :lastId ORDER BY id DESC LIMIT 20` |
+| Deep pages | slow (DB scans skipped rows) | fast (index seek) |
+| Consistency | duplicates/skips when items are inserted | stable |
+| Jump to page N | yes | no |
+| Use for | admin tables | feeds, timelines, infinite scroll, large lists |
+
+## Errors
+
+```json
+// title: Consistent error body (RFC 7807 style)
+{
+  "type": "https://api.example.com/errors/seat-unavailable",
+  "title": "Seat unavailable",
+  "status": 409,
+  "detail": "Seat C2 for show S1 is already held",
+  "instance": "/v1/bookings",
+  "requestId": "req-7f3a"
+}
+```
+
+## REST vs gRPC vs GraphQL
+
+| | REST + JSON | gRPC | GraphQL |
+|---|---|---|---|
+| Transport | HTTP/1.1 or 2, text | HTTP/2, Protobuf binary | HTTP, single endpoint |
+| Contract | OpenAPI (optional) | `.proto` (strict, codegen) | schema (strict) |
+| Strengths | universal, cacheable, browser-friendly | fast, typed, streaming, great for internal calls | clients pick fields, one round trip for nested data |
+| Weaknesses | over/under-fetching, many round trips | not browser-native (gRPC-Web), less human-readable | caching harder, N+1 resolvers, query cost control |
+| Typical use | public APIs | microservice-to-microservice | mobile/web BFFs with varied screens |
+
+<Deep title="Versioning and evolution" level="Intermediate" open>
+- **Additive changes** (new optional fields, new endpoints) are backward compatible. Clients must ignore unknown fields.
+- **Breaking changes** (renaming, removing, changing types or semantics) need a new version: URL (`/v2`), header, or media type. Run versions side by side and deprecate with a timeline (`Sunset` header).
+- In Protobuf, never reuse field numbers; mark removed ones `reserved`.
+</Deep>
+
+<Deep title="Idempotency keys in practice" level="Intermediate">
+The client generates a UUID per logical operation and sends `Idempotency-Key`. The server stores (key → status, response) in a table with a unique constraint and a TTL (24h). A retry with the same key returns the stored response; a retry while the first is in progress gets 409/425. Same key with a different body → 422. See [Idempotency](/m/hld-concepts/idempotency).
+</Deep>
+
+<Deep title="Long-running operations and webhooks" level="Advanced">
+For work that takes minutes (video transcoding, reports), return `202 Accepted` with a job resource (`/v1/jobs/123`) to poll, or call the client back with a **webhook** (sign payloads with HMAC, retry with backoff, make receivers idempotent).
+</Deep>
+
+<Takeaways>
+- Resources + methods + status codes; actions as sub-resources.
+- Idempotency keys on POST; cursor pagination for growing lists.
+- Additive evolution; version for breaking changes.
+- REST public, gRPC internal, GraphQL for flexible clients.
+</Takeaways>

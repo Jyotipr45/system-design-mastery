@@ -1,0 +1,49 @@
+<Callout type="tldr">
+In a dynamic system, service instances come and go (autoscaling, deploys, failures), so callers can't hard-code IPs. **Service discovery** keeps a **registry** of healthy instances. **Client-side** discovery: the caller asks the registry and load-balances itself (Eureka + Spring Cloud LoadBalancer). **Server-side**: the caller hits a stable address and a router/LB picks an instance (Kubernetes Services, AWS ALB). Health checks and heartbeats keep the registry accurate.
+</Callout>
+
+<Flow title="Client-side vs server-side discovery" height={320}
+  nodes={[
+    { id: 'o', label: 'Order svc', kind: 'service', x: 100, y: 160 },
+    { id: 'reg', label: 'Registry', kind: 'db', x: 380, y: 50, sub: 'Eureka / Consul / etcd' },
+    { id: 'lb', label: 'K8s Service / LB', kind: 'lb', x: 380, y: 270, sub: 'stable virtual IP' },
+    { id: 'p1', label: 'Payment #1', kind: 'server', x: 700, y: 90 },
+    { id: 'p2', label: 'Payment #2', kind: 'server', x: 700, y: 180 },
+    { id: 'p3', label: 'Payment #3', kind: 'server', x: 700, y: 270 },
+  ]}
+  edges={['o-reg:lookup', 'o-p1', 'o-lb', 'lb-p2', 'lb-p3', 'p1~reg:heartbeat', 'p2~reg', 'p3~reg']}
+  scenarios={[
+    { name: 'Client-side', steps: ['p1>reg: Instances register on start and send heartbeats; missing heartbeats -> evicted.', 'o>reg: Order service fetches (and caches) the list of healthy Payment instances.', 'o>p1: It load-balances itself (round robin, least requests). No extra hop.'] },
+    { name: 'Server-side', steps: ['o>lb: Order service calls http://payment (DNS name of a K8s Service).', 'lb>p2: kube-proxy/the LB picks a ready pod. The client knows nothing about instances.', 'lb>p3: Readiness probes decide which pods receive traffic.'] },
+  ]}
+/>
+
+| | Client-side | Server-side |
+|---|---|---|
+| Who balances | the caller (library) | a proxy / LB / platform |
+| Extra hop | no | yes (or iptables/eBPF, nearly free) |
+| Language coupling | needs a client library per language | language-agnostic |
+| Examples | Netflix Eureka + Ribbon/Spring LB, Consul + client | Kubernetes Services + DNS, AWS ALB, service mesh |
+
+<Callout type="tip">
+On Kubernetes you rarely need Eureka: Services + DNS + readiness probes do server-side discovery, and a service mesh adds smarter balancing, retries and mTLS. Eureka/Consul matter for VM-based or hybrid deployments.
+</Callout>
+
+<Deep title="Registries and their consistency choices" level="Advanced" open>
+- **Eureka:** AP; prefers returning a possibly stale list over failing (self-preservation mode keeps instances during network blips).
+- **Consul, etcd, ZooKeeper:** CP (Raft/ZAB); strongly consistent, also used for config and leader election.
+For discovery, slightly stale data is fine if clients retry other instances and use timeouts, so AP registries work well. For locks and leadership, use CP stores.
+</Deep>
+
+<Deep title="Health: liveness, readiness, startup" level="Intermediate">
+- **Liveness:** is the process stuck? Fail → restart.
+- **Readiness:** can it serve traffic now (warmed up, dependencies reachable)? Fail → remove from rotation, don't restart.
+- **Startup:** give slow-starting apps time before liveness kicks in.
+Spring Boot Actuator exposes `/actuator/health/liveness` and `/readiness`.
+</Deep>
+
+<Takeaways>
+- Dynamic instances need a registry of healthy endpoints.
+- Client-side (smart clients) vs server-side (smart infrastructure).
+- Kubernetes Services + probes cover most needs; registries are AP or CP by design.
+</Takeaways>

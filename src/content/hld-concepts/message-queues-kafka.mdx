@@ -1,0 +1,101 @@
+<Callout type="tldr">
+Message brokers decouple producers from consumers in **time** (async), **space** (they don't know each other) and **load** (buffering bursts). **Queues** (RabbitMQ, SQS) deliver each message to one consumer and delete it. **Logs** (Kafka, Pulsar, Kinesis) keep an ordered, replayable, partitioned stream that many consumer groups read independently. Know **partitions, offsets, consumer groups, replication (ISR), retention**, and **delivery semantics** (at-most/at-least/effectively-exactly once).
+</Callout>
+
+<Callout type="analogy">
+A queue is a to-do tray: each task is taken by one worker and disappears. A log is a newspaper archive: every department reads the same issues at its own pace, can re-read old ones, and new departments can start from any date.
+</Callout>
+
+## Why use a queue at all?
+
+| Benefit | Example |
+|---|---|
+| Async: don't make users wait | "order placed" returns immediately; emails, invoices, analytics happen later |
+| Load levelling | a sale spike fills the queue; workers drain it at a steady rate |
+| Decoupling | Order service doesn't know who consumes OrderPlaced |
+| Fan-out | one event → billing, shipping, notifications, analytics |
+| Replay & audit (logs) | rebuild a search index by re-reading the topic |
+| Failure isolation | if the email service is down, messages wait instead of failing orders |
+
+## Kafka's model
+
+<Flow title="Producers, partitions, consumer groups" height={340}
+  nodes={[
+    { id: 'p1', label: 'Order svc', kind: 'service', x: 90, y: 100 },
+    { id: 'p2', label: 'Checkout svc', kind: 'service', x: 90, y: 240 },
+    { id: 't0', label: 'orders-0', kind: 'queue', x: 380, y: 60, sub: 'leader broker 1' },
+    { id: 't1', label: 'orders-1', kind: 'queue', x: 380, y: 170, sub: 'leader broker 2' },
+    { id: 't2', label: 'orders-2', kind: 'queue', x: 380, y: 280, sub: 'leader broker 3' },
+    { id: 'g1', label: 'billing x2', kind: 'worker', x: 680, y: 110, sub: 'group billing' },
+    { id: 'g2', label: 'analytics x1', kind: 'search', x: 680, y: 250, sub: 'group analytics' },
+  ]}
+  edges={['p1-t0:key=user', 'p1-t1', 'p2-t2', 't0-g1', 't1-g1', 't2-g1', 't0~g2', 't1~g2', 't2~g2']}
+  scenarios={[{ name: 'Flow', steps: [
+    'p1>t1: Producers pick the partition by hash(key). Same key -> same partition -> ordered.',
+    '@t0,t1,t2: Each partition is an append-only log replicated to other brokers (leader + followers in sync = ISR).',
+    't0>g1: In group billing, each partition is read by exactly one consumer instance. Max parallelism = partition count.',
+    't0>g2: Group analytics reads every partition independently with its own committed offsets.',
+  ] }]}
+/>
+
+| Concept | Meaning |
+|---|---|
+| Topic | named stream (orders, payments) |
+| Partition | ordered, append-only log; the unit of parallelism and ordering |
+| Offset | position of a message in a partition |
+| Consumer group | set of consumers sharing the work; each partition → one member |
+| Committed offset | where the group will resume after a restart |
+| Replication factor / ISR | copies per partition / replicas caught up with the leader |
+| Retention | keep by time or size (days to forever), or **compaction** (latest value per key) |
+
+See it working in code: [Pub-Sub / Mini Kafka LLD](/m/lld/pub-sub).
+
+## Delivery semantics
+
+| Semantics | How | Risk |
+|---|---|---|
+| At-most-once | commit offset before processing; producer no retries | data loss |
+| **At-least-once** (default goal) | commit after processing; producer retries | duplicates → make consumers **idempotent** |
+| Effectively-exactly-once | idempotent producer + transactions (read-process-write within Kafka), or idempotent sinks | complexity; only end-to-end with idempotent side effects |
+
+```yaml
+# title: Producer settings for durability (Spring Kafka)
+spring.kafka.producer:
+  acks: all                       # wait for all in-sync replicas
+  properties:
+    enable.idempotence: true      # broker dedupes producer retries
+    max.in.flight.requests.per.connection: 5
+# topic: replication.factor=3, min.insync.replicas=2
+```
+
+## Kafka vs RabbitMQ vs SQS
+
+| | Kafka | RabbitMQ | SQS |
+|---|---|---|---|
+| Model | partitioned log | broker with exchanges/queues, routing | managed queue |
+| Retention | configurable, replay | until consumed | up to 14 days, no replay |
+| Ordering | per partition | per queue (with caveats) | FIFO queues only |
+| Throughput | very high (MB/s per partition) | high | high, managed |
+| Routing | by topic/key | rich (topic, headers, fanout) | simple |
+| Best for | event streaming, CDC, analytics, high volume | task queues, complex routing, RPC-ish patterns | simple decoupling on AWS |
+
+<Callout type="think">
+Ask: **"Do multiple independent consumers need the same events, or replay?"** → log (Kafka). **"Is it a work queue where each task is done once, with priorities/delays/routing?"** → queue (RabbitMQ/SQS). Then: **"What's the ordering key?"** and **"What does a duplicate do?"**
+</Callout>
+
+<Deep title="Consumer lag, poison messages and DLQs" level="Intermediate" open>
+- **Lag** = latest offset − committed offset. Rising lag means consumers are too slow: add consumers (up to the partition count), speed up processing, batch.
+- **Poison message:** one message always fails and blocks its partition. Retry a few times with backoff, then send it to a **dead-letter topic** and move on; alert on DLQ size.
+- **Rebalancing** pauses consumption; use cooperative-sticky assignment and keep processing per poll bounded so heartbeats aren't missed.
+</Deep>
+
+<Deep title="Ordering pitfalls" level="Advanced">
+Ordering is guaranteed only **within a partition**. Retries with `max.in.flight > 1` could reorder without idempotence (Kafka's idempotent producer fixes this). Increasing the partition count changes key → partition mapping, breaking per-key order for existing keys. Choose the key (order_id, user_id, account_id) by **what must stay ordered**.
+</Deep>
+
+<Takeaways>
+- Queues for tasks; logs for replayable event streams.
+- Kafka: topics → partitions → offsets; groups share partitions.
+- At-least-once + idempotent consumers is the practical standard.
+- Order only within a partition; pick keys accordingly; DLQs for poison messages.
+</Takeaways>

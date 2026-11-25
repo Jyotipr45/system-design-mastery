@@ -1,0 +1,62 @@
+<Callout type="tldr">
+Rate limiting protects services from abuse, overload and runaway clients by capping requests per key (user, API key, IP) over time. The algorithms are the same as in the [LLD rate limiter](/m/lld/rate-limiter) (token bucket, sliding window...), but at scale you need **shared state** (Redis with atomic Lua scripts), a **rules service**, a decision on **where** to enforce (gateway, service, client), and what to do when the limiter itself fails (**fail open or closed**).
+</Callout>
+
+## Where to enforce
+
+<Flow title="Layers of rate limiting" height={290}
+  nodes={[
+    { id: 'c', label: 'Clients', kind: 'user', x: 80, y: 145 },
+    { id: 'edge', label: 'CDN / WAF', kind: 'cdn', x: 250, y: 145, sub: 'per IP, DDoS' },
+    { id: 'gw', label: 'API Gateway', kind: 'gateway', x: 450, y: 145, sub: 'per API key / user' },
+    { id: 'redis', label: 'Redis', kind: 'cache', x: 450, y: 270, sub: 'shared counters' },
+    { id: 'svc', label: 'Service', kind: 'service', x: 680, y: 145, sub: 'per tenant, per endpoint' },
+    { id: 'dep', label: 'Downstream / DB', kind: 'db', x: 880, y: 145, sub: 'concurrency limits' },
+  ]}
+  edges={['c-edge', 'edge-gw', 'gw-redis:EVAL lua', 'gw-svc', 'svc-dep']}
+  scenarios={[{ name: 'Request', steps: ['c>edge: The edge drops obvious floods per IP before they cost you anything.', 'edge>gw: The gateway checks the user\'s quota (e.g. 100 req/min on the free plan).', 'gw>redis: One atomic Lua script reads and updates the bucket for key rl:user:42. Over the limit: 429 + Retry-After.', 'gw>svc: Services can add finer limits (per endpoint, per tenant).', 'svc>dep: Concurrency limits (bulkheads) protect the database from the service itself.'] }]}
+/>
+
+## Distributed token bucket in Redis
+
+```lua
+-- title: token_bucket.lua (runs atomically inside Redis)
+-- KEYS[1] = bucket key, ARGV = capacity, refill_per_sec, now_ms, cost
+local b = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+local cap, rate, now, cost = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4])
+local tokens = tonumber(b[1]) or cap
+local ts = tonumber(b[2]) or now
+tokens = math.min(cap, tokens + (now - ts) / 1000 * rate)
+local allowed = tokens >= cost
+if allowed then tokens = tokens - cost end
+redis.call('HSET', KEYS[1], 'tokens', tokens, 'ts', now)
+redis.call('PEXPIRE', KEYS[1], math.ceil(cap / rate * 1000) * 2)
+return { allowed and 1 or 0, tokens }
+```
+
+<Callout type="think">
+Ask: **(1) Limit by what key?** (user, API key, IP, tenant, endpoint) **(2) Hard or soft?** (reject with 429, or queue/throttle) **(3) How exact must it be?** (exact global count needs a central store; approximate is fine for most APIs) **(4) What if Redis is down?** (fail open = keep serving; fail closed = protect at the cost of availability).
+</Callout>
+
+## Design decisions
+
+| Decision | Options |
+|---|---|
+| Algorithm | token bucket (bursts OK), sliding window counter (smooth), fixed window (cheapest) |
+| State | central Redis (exact), local per-node (fast, approximate: limit/N each), hybrid (local with periodic sync) |
+| Multi-region | per-region limits, or async sync of counters (accept slight overshoot) |
+| Response | `429 Too Many Requests`, headers `X-RateLimit-Limit/Remaining/Reset`, `Retry-After` |
+| Rules | config by plan/endpoint, hot-reloaded from a rules service |
+
+<Deep title="Rate limiting vs load shedding vs backpressure" level="Advanced" open>
+- **Rate limiting:** per-client fairness and abuse protection.
+- **Load shedding:** the server drops low-priority work when **it** is overloaded, regardless of who sent it (shed analytics before checkout).
+- **Backpressure:** slowing producers down (bounded queues, TCP flow control, reactive streams) so work isn't accepted faster than it can be done.
+A robust system uses all three. See [traffic 10x](/m/deep-dive/traffic-10x).
+</Deep>
+
+<Takeaways>
+- Enforce in layers: edge, gateway, service, dependency.
+- Shared state in Redis with atomic Lua for global limits.
+- Return 429 with Retry-After; decide fail-open vs fail-closed.
+</Takeaways>

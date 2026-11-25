@@ -1,0 +1,63 @@
+<Callout type="tldr">
+**Authentication** = who are you? **Authorization** = what may you do? For web apps: **server-side sessions** (session id cookie, state in Redis) or **tokens** (JWT: signed, stateless, short-lived + refresh tokens). For delegated access ("let this app read my Google Drive"): **OAuth 2.0**; for login with an identity provider: **OpenID Connect** (OAuth + ID token). Authorization models: **RBAC**, **ABAC**, scopes. Service-to-service: **mTLS** or client-credentials tokens.
+</Callout>
+
+## Sessions vs JWT
+
+| | Server session | JWT access token |
+|---|---|---|
+| What the client holds | random session id (cookie) | signed token with claims (user, roles, expiry) |
+| Server state | session store (Redis) | none needed to verify (signature check) |
+| Revocation | delete the session: instant | hard: wait for expiry, or keep a denylist |
+| Scaling | shared store needed | stateless, any service can verify with the public key |
+| Size | tiny cookie | larger header |
+| Best for | classic web apps | APIs, microservices, mobile |
+
+<Callout type="warn" title="JWT rules that prevent incidents">
+Keep access tokens **short-lived** (5 to 15 min) and use **refresh tokens** (stored securely, rotated, revocable). Verify signature, `exp`, `iss`, `aud`; never accept `alg: none`. Don't put secrets or PII in the payload (it's only base64, not encrypted). Store tokens in **HttpOnly, Secure, SameSite** cookies for browsers to resist XSS.
+</Callout>
+
+## OAuth 2.0 Authorization Code flow with PKCE
+
+<Sequence title="Login with Google (OIDC) from a web/mobile app"
+  participants={['User', 'App (client)', 'Auth server (IdP)', 'API (resource server)']}
+  messages={[
+    'User>App (client): click "Sign in with Google"',
+    'App (client)>Auth server (IdP): redirect: /authorize?client_id&scope=openid email&code_challenge | PKCE: hash of a random verifier',
+    'User>Auth server (IdP): logs in and consents',
+    'Auth server (IdP)-->App (client): redirect back with ?code=abc | short-lived one-time code',
+    'App (client)>Auth server (IdP): POST /token code + code_verifier | proves it started the flow',
+    'Auth server (IdP)-->App (client): access_token, refresh_token, id_token (OIDC)',
+    'App (client)>API (resource server): GET /me  Authorization: Bearer access_token',
+    'API (resource server)-->App (client): verifies signature, scopes, expiry -> data',
+  ]}
+/>
+
+| OAuth grant | Use |
+|---|---|
+| Authorization code + **PKCE** | web, mobile and SPA user logins (the default now) |
+| Client credentials | machine-to-machine (service A calls service B) |
+| Refresh token | get new access tokens without re-login |
+| Device code | TVs and CLIs |
+| Implicit / password grants | deprecated, avoid |
+
+## Authorization models
+
+- **RBAC:** roles → permissions (ADMIN can delete). Simple, coarse.
+- **ABAC / policy-based:** rules over attributes (user.dept == doc.dept and time in office hours). Tools: OPA, Cedar.
+- **ReBAC:** relationship-based (Google Zanzibar: "is user X an editor of doc Y via folder Z?").
+- **Scopes** in OAuth limit what a token can do (`orders:read`).
+
+<Deep title="Auth in a microservice architecture" level="Advanced" open>
+The gateway authenticates the user and forwards a verified identity (JWT) to services; each service still **authorizes** its own actions (don't trust "the gateway checked it" for fine-grained permissions). Services verify JWTs locally using the IdP's public keys (JWKS, cached). Internal calls use mTLS (service identity) plus the propagated user token or a token exchange. Never log tokens.
+</Deep>
+
+<Deep title="Passwords and API keys" level="Intermediate">
+Store passwords with a slow, salted hash (bcrypt, scrypt, Argon2), never plain or fast hashes. Rate-limit and lock out login attempts, support MFA. API keys: random, shown once, store only a hash, scope them, allow rotation, and send over TLS only.
+</Deep>
+
+<Takeaways>
+- AuthN vs AuthZ; sessions (revocable) vs JWT (stateless, short-lived).
+- OAuth 2.0 code flow + PKCE for delegated access; OIDC for login.
+- RBAC/ABAC/ReBAC for permissions; every service authorizes.
+</Takeaways>
