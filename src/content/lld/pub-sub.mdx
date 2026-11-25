@@ -1,0 +1,55 @@
+<Callout type="tldr">
+A mini Kafka in memory: **topics** split into **partitions**, each an **append-only log** addressed by **offsets**. Producers choose the partition by **key hash** (so a key's messages stay ordered). **Consumer groups** share work: each partition is owned by one consumer in a group, and different groups each receive every message. Consumers **commit offsets after processing**, which gives **at-least-once** delivery, so a crash causes redelivery and consumers must be **idempotent**.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Pub-sub (every subscriber gets every message) or work queue (each message processed once)? Ordering guarantees? Delivery guarantee (at-most-once, at-least-once, exactly-once)? Replay old messages? Many consumers per topic?* Kafka's model answers all of these with partitions + groups + offsets, which is why interviewers ask for it.
+</Callout>
+
+## The model
+
+<Flow title="Topic with 3 partitions, two consumer groups" height={330}
+  nodes={[
+    { id: 'p', label: 'Producer', kind: 'client', x: 90, y: 165 },
+    { id: 'p0', label: 'orders-0', kind: 'queue', x: 360, y: 60 },
+    { id: 'p1', label: 'orders-1', kind: 'queue', x: 360, y: 165 },
+    { id: 'p2', label: 'orders-2', kind: 'queue', x: 360, y: 270 },
+    { id: 'ba', label: 'billing-A', kind: 'worker', x: 660, y: 90, sub: 'group billing' },
+    { id: 'bb', label: 'billing-B', kind: 'worker', x: 660, y: 240, sub: 'group billing' },
+    { id: 'an', label: 'analytics-1', kind: 'search', x: 900, y: 165, sub: 'group analytics' },
+  ]}
+  edges={['p-p0', 'p-p1', 'p-p2', 'p0-ba', 'p2-ba', 'p1-bb', 'p0~an', 'p1~an', 'p2~an']}
+  scenarios={[
+    { name: 'Publish & consume', steps: ['p>p1: hash(user-2) % 3 = 1: all of user-2\'s orders land in partition 1, in order.', 'p0>ba: In group billing, A owns partitions 0 and 2...', 'p1>bb: ...and B owns partition 1. Each message is processed once per group.', 'p1>an: The analytics group independently reads ALL partitions with its own offsets.'] },
+    { name: 'Crash & rebalance', steps: ['p0>ba: A processes a message but crashes before committing its offset.', 'p0>bb: Rebalance: B now owns all partitions and resumes from the last COMMITTED offset...', '@bb: ...so the uncommitted message is delivered again. That is at-least-once; B must handle duplicates idempotently.'] },
+  ]}
+/>
+
+## Code
+
+<JavaFolder dir="lld/pubsub" title="Mini Kafka: full implementation" />
+
+## Delivery semantics
+
+| Commit offset... | Guarantee | Risk |
+|---|---|---|
+| before processing | at-most-once | crash = message lost |
+| after processing | **at-least-once** | crash = message reprocessed |
+| atomically with the output (transactions) | exactly-once (effectively) | complexity, only within Kafka or with idempotent sinks |
+
+<Deep title="Why partitions?" level="Intermediate" open>
+A single log is limited to one consumer at a time to keep order. Partitions give **parallelism** (one consumer per partition per group) while keeping **order per key**. The trade-off: no global ordering across partitions, and the number of partitions caps the consumer parallelism of a group.
+</Deep>
+
+<Deep title="What real Kafka adds" level="Advanced">
+Partitions replicated across brokers (leader + in-sync replicas), retention by time/size on disk, log compaction (keep the last value per key), sticky/cooperative rebalancing, idempotent producers and transactions, consumer heartbeats and session timeouts. See [Message Queues and Kafka](/m/hld-concepts/message-queues-kafka) and [Design a Message Queue](/m/hld-problems/message-queue-hld).
+</Deep>
+
+<Takeaways>
+- Topic = partitions = append-only logs with offsets.
+- Key hash → partition → per-key ordering.
+- Groups share partitions; groups are independent.
+- Commit after processing = at-least-once = idempotent consumers.
+</Takeaways>

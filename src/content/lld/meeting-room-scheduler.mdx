@@ -1,0 +1,58 @@
+<Callout type="tldr">
+Rooms have capacity and features; meetings occupy **time slots**. Booking = find rooms that **fit** (capacity, features) and are **free** (no overlapping slot), pick one via a **RoomSelection strategy** (smallest room that fits), then **atomically re-check and insert** into that room's calendar. Notify attendees with an **observer**. Also know the classic algorithm: **minimum rooms needed** = sort by start, min-heap of end times.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Book a specific room or "any room that fits"? Recurring meetings? Attendee availability (their calendars) or just rooms? Features (TV, video conferencing)? Buffer time between meetings? Cancellation and notifications?* Like hotels and car rentals, it's the **resource × time window** family.
+</Callout>
+
+## Model
+
+<ClassDiagram title="Meeting room scheduler"
+  classes={[
+    { name: 'Scheduler', x: 10, y: 10, w: 240, fields: ['- rooms, calendars, meetings', '- selection: RoomSelection'], methods: ['+ book(title, org, attendees, slot, needs)', '+ cancel(id)', '+ minRoomsNeeded(slots) static'] },
+    { name: 'Calendar', x: 320, y: 10, w: 220, fields: ['- byStart: TreeMap'], methods: ['+ isFree(slot)', '+ tryAdd(meeting) atomic'] },
+    { name: 'RoomSelection', kind: 'interface', x: 600, y: 10, w: 200, methods: ['+ pick(candidates, people)'] },
+    { name: 'Room', kind: 'record', x: 10, y: 230, fields: ['id, capacity, features'] },
+    { name: 'Meeting', kind: 'record', x: 260, y: 230, w: 230, fields: ['id, title, organizer', 'attendees, room, slot'] },
+    { name: 'Slot', kind: 'record', x: 540, y: 230, w: 160, fields: ['start, end'], methods: ['+ overlaps(o)'] },
+  ]}
+  relations={[
+    { from: 'Scheduler', to: 'Calendar', type: 'composition', label: 'one per room', toCard: '*' },
+    { from: 'Scheduler', to: 'RoomSelection', type: 'association' },
+    { from: 'Calendar', to: 'Meeting', type: 'aggregation', toCard: '*' },
+    { from: 'Meeting', to: 'Slot', type: 'association' },
+  ]}
+/>
+
+## Minimum rooms (a favourite follow up)
+
+<Steps>
+<Step title="Sort meetings by start time" />
+<Step title="Keep a min-heap of end times of rooms in use">The top is the room that frees up first.</Step>
+<Step title="For each meeting">If the earliest-ending room is free by this meeting's start, reuse it (poll). Push this meeting's end.</Step>
+<Step title="Answer">The heap size at the end is the number of rooms needed. O(n log n).</Step>
+</Steps>
+
+## Code
+
+<JavaFolder dir="lld/meetingroom" title="Meeting room scheduler: full implementation" />
+
+<Deep title="Concurrency" level="Intermediate" open>
+Candidate filtering is optimistic; `Calendar.tryAdd` re-checks and inserts under the calendar's lock. If another request won the room in between, the scheduler simply tries the next-best room. No global lock, no double booking.
+</Deep>
+
+## Extensions
+
+- Recurring meetings: expand the recurrence into slots (bounded horizon) and book atomically or not at all.
+- Attendee calendars: a free/busy check per person (same `Calendar` structure per user).
+- Suggest times: sweep line over everyone's busy intervals to find gaps ("merge intervals").
+- Auto-release: if nobody checks in within 10 minutes, free the room (scheduled task).
+
+<Takeaways>
+- Fit (capacity, features) + free (no overlap) + strategy to pick.
+- Per-room calendar, atomic re-check and insert.
+- Min rooms = sorted starts + min-heap of ends.
+</Takeaways>

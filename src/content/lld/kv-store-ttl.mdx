@@ -1,0 +1,44 @@
+<Callout type="tldr">
+An in-memory key-value store with expiry (a mini Redis): a **HashMap of entries with optional deadlines**, a **ReadWriteLock** (many readers, one writer), **lazy expiry** (an expired key is deleted when someone reads it) plus **active expiry** (a bounded sweep over a **min-heap of deadlines**) so unread expired keys don't leak memory. Add **compare-and-set** for safe concurrent updates and **snapshots** for persistence.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Operations (get, set, delete, TTL, increment, CAS)? Per-key TTL? What if memory fills up (eviction policy)? Persistence? Concurrency level?* The interesting design question is **how expired keys get removed** without scanning everything.
+</Callout>
+
+## Two ways keys expire
+
+<Cards>
+<Card title="Lazy (on access)" icon="💤">
+`get` checks the deadline; if past, delete and return empty. Zero background cost, but keys nobody reads stay in memory forever.
+</Card>
+<Card title="Active (sweeper)" icon="🧹">
+A periodic task pops due deadlines from a min-heap and deletes them, with a **work limit per run** so it never stalls the store. Redis does this by sampling 20 keys with TTLs, 10 times a second.
+</Card>
+</Cards>
+
+<Callout type="warn" title="The re-set trap">
+If a key is set with a 30 min TTL and later re-set with 1 hour, the old heap entry still says "expire at 30 min". The sweeper must check that the deadline still **matches the current entry** before deleting. The demo covers exactly this case.
+</Callout>
+
+## Code
+
+<JavaFolder dir="lld/kvstore" title="KV store with TTL: full implementation" />
+
+<Deep title="Locking choices" level="Intermediate" open>
+Reads vastly outnumber writes, so a `ReentrantReadWriteLock` lets reads run in parallel. Lazy deletion needs a write, so `get` releases the read lock and takes the write lock, then **re-checks** (the state may have changed in between; Java's RW lock cannot upgrade atomically). For very high concurrency, use a `ConcurrentHashMap` with per-entry atomic ops, or shard the store (like Redis Cluster's 16384 slots).
+</Deep>
+
+<Deep title="Persistence and eviction" level="Advanced">
+- **Snapshots** (Redis RDB): periodically write a consistent copy; fast restart, may lose recent writes.
+- **Append-only log** (Redis AOF): log every write; replay on restart; fsync policy trades durability for speed.
+- **Eviction when memory is full:** LRU/LFU approximations (Redis samples keys), `volatile-*` policies evict only keys with TTLs. Combine with the [LRU cache](/m/lld/lru-cache) design.
+</Deep>
+
+<Takeaways>
+- Entries carry deadlines; lazy + active expiry together.
+- Min-heap of deadlines with bounded sweeps; verify before deleting.
+- RW lock with re-check; CAS for optimistic updates.
+</Takeaways>

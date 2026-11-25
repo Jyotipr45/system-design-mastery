@@ -1,0 +1,73 @@
+<Callout type="tldr">
+A logging framework (think SLF4J + Logback) is a pattern buffet: **Levels** to filter cheaply, a **logger hierarchy** where records flow up to parent loggers (**Chain of Responsibility**), pluggable **Appenders** (where logs go: console, file, network; Observer-like sinks), **Formatters** as strategies (pattern, JSON), an **AsyncAppender decorator** with a bounded queue so logging never blocks requests, a **factory/registry** of named loggers, and an **MDC** for per-request context.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Which levels? Multiple destinations with different thresholds? Formats (human text, JSON for ELK)? Per-package configuration? Must logging ever slow down or crash the app? Context like request id?* The non-functional answer drives the design: **logging must be cheap when disabled and never block the business thread.**
+</Callout>
+
+## Design
+
+<Flow title="Life of a log call" height={300}
+  nodes={[
+    { id: 'app', label: 'orders.warn()', kind: 'client', x: 90, y: 150 },
+    { id: 'lvl', label: 'Level check', kind: 'gateway', x: 270, y: 150, sub: 'cheap exit' },
+    { id: 'lg', label: 'com.shop.orders', kind: 'log', x: 450, y: 70 },
+    { id: 'root', label: 'ROOT logger', kind: 'log', x: 450, y: 230, sub: 'parent chain' },
+    { id: 'con', label: 'Console', kind: 'cpu', x: 720, y: 150, sub: 'PatternFormatter' },
+    { id: 'async', label: 'Async queue', kind: 'queue', x: 720, y: 260 },
+    { id: 'json', label: 'JSON sink', kind: 'storage', x: 900, y: 260 },
+  ]}
+  edges={['app-lvl', 'lvl-lg', 'lg-root:propagate', 'root-con', 'root-async', 'async-json']}
+  scenarios={[{ name: 'warn("gateway slow")', steps: [
+    'app>lvl: Effective level is inherited from com.shop (DEBUG). WARN passes; a TRACE call would stop here before building any record.',
+    'lvl>lg: A LogRecord is built with time, thread, message and a copy of the MDC (requestId, user).',
+    'lg>root: The record is handed to this logger\'s appenders, then to each parent\'s (chain of responsibility).',
+    'root>con: The console appender formats it as text (if at or above its own threshold).',
+    'root>async>json: The async decorator enqueues it; a background thread writes JSON. A full queue drops instead of blocking.',
+  ] }]}
+/>
+
+<ClassDiagram title="Logging framework"
+  classes={[
+    { name: 'LoggerFactory', x: 10, y: 10, w: 200, fields: ['- loggers: Map', '- root'], methods: ['+ getLogger(name)'] },
+    { name: 'Logger', x: 260, y: 10, w: 220, fields: ['name, level', '- parent: Logger', '- appenders'], methods: ['+ info/warn/error(...)', '+ effectiveLevel()'] },
+    { name: 'Appender', kind: 'interface', x: 540, y: 10, w: 180, methods: ['+ append(record)'] },
+    { name: 'ConsoleAppender', x: 420, y: 190, w: 160 },
+    { name: 'AsyncAppender', x: 600, y: 190, w: 170, fields: ['- queue', '- inner: Appender'] },
+    { name: 'Formatter', kind: 'interface', x: 10, y: 200, w: 180, methods: ['+ format(record)'] },
+    { name: 'Mdc', x: 220, y: 200, w: 150, methods: ['+ put, clear, copy'] },
+  ]}
+  relations={[
+    { from: 'LoggerFactory', to: 'Logger', type: 'composition', toCard: '*' },
+    { from: 'Logger', to: 'Logger', type: 'association', label: 'parent' },
+    { from: 'Logger', to: 'Appender', type: 'aggregation', toCard: '*' },
+    { from: 'ConsoleAppender', to: 'Appender', type: 'implements' },
+    { from: 'AsyncAppender', to: 'Appender', type: 'implements' },
+    { from: 'ConsoleAppender', to: 'Formatter', type: 'association' },
+  ]}
+/>
+
+## Code
+
+<JavaFolder dir="lld/logger" title="Logging framework: full implementation" />
+
+<Deep title="Performance rules every logger follows" level="Intermediate" open>
+1. **Check the level first.** Don't build strings or records for disabled levels. That's why SLF4J has `log.debug("x={}", x)` placeholders instead of string concatenation.
+2. **Async I/O.** Disk and network writes happen on another thread via a bounded queue.
+3. **Never block or throw into the app.** When the queue is full, drop (and count) or degrade; a logging outage must not become a production outage.
+4. **Clear the MDC** in thread pools, or one request's id leaks into the next request's logs.
+</Deep>
+
+<Deep title="From one process to a fleet" level="Advanced">
+In production, JSON logs go to stdout or files, an agent (Fluent Bit, Filebeat) ships them to Kafka, and a pipeline indexes them in Elasticsearch/OpenSearch or Loki. Correlate with a **trace id** in the MDC across services. See [Distributed Logging HLD](/m/hld-problems/distributed-logging).
+</Deep>
+
+<Takeaways>
+- Levels with inheritance, cheap early exit.
+- Logger hierarchy as a chain; appenders and formatters as plug-ins.
+- Async with a bounded queue; never block the business thread.
+- MDC for request context, cleared after use.
+</Takeaways>
