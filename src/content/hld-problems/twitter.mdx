@@ -1,0 +1,83 @@
+<Callout type="tldr">
+Twitter's core problem is the **home timeline**: show each user recent tweets from the accounts they follow, fast, at 300K+ reads/s. Two strategies: **fan-out on write** (push each new tweet into followers' precomputed timelines in Redis: fast reads, expensive writes) and **fan-out on read** (pull and merge at read time: cheap writes, slow reads). The real answer is a **hybrid**: push for normal users, **pull for celebrities** with millions of followers, merged at read time.
+</Callout>
+
+## 1. Requirements
+
+- Post tweets (text, media), follow users, home timeline, user timeline, likes/retweets, search (mention).
+- 300M DAU, timeline reads ≫ writes; timeline loads under ~200 ms; eventual consistency OK (a tweet appearing a few seconds late is fine).
+
+## 2. Estimates
+
+| | |
+|---|---|
+| Tweets | 300M × 2 = 600M/day ≈ **7K/s** (peak 20K/s) |
+| Timeline reads | 300M × 50 = 15B/day ≈ **170K/s** (peak 500K/s) |
+| Fan-out writes | average 200 followers → 600M × 200 = **120B timeline inserts/day** (~1.4M/s) |
+| Storage | 600M × 1 KB ≈ 0.6 TB/day text; media → object storage + CDN |
+
+## 3. API
+
+```http
+POST /v1/tweets            { "text": "...", "mediaIds": ["m1"] }      -> 201 { "tweetId": "..." }
+GET  /v1/timeline/home?cursor=...&limit=20                          -> tweets[]
+GET  /v1/users/{id}/tweets?cursor=...
+POST /v1/users/{id}/follow
+```
+
+## 4. Fan-out strategies
+
+<Flow title="Hybrid fan-out" height={380}
+  nodes={[
+    { id: 'u', label: 'Author', kind: 'user', x: 70, y: 90 },
+    { id: 'tw', label: 'Tweet service', kind: 'service', x: 260, y: 90 },
+    { id: 'tdb', label: 'Tweets DB', kind: 'db', x: 260, y: 230, sub: 'by tweet id' },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 450, y: 90 },
+    { id: 'fo', label: 'Fan-out workers', kind: 'worker', x: 640, y: 90 },
+    { id: 'g', label: 'Social graph', kind: 'db', x: 640, y: 230, sub: 'followers' },
+    { id: 'tl', label: 'Timeline cache', kind: 'cache', x: 860, y: 90, sub: 'Redis list per user' },
+    { id: 'r', label: 'Reader', kind: 'user', x: 860, y: 320 },
+    { id: 'ts', label: 'Timeline service', kind: 'service', x: 640, y: 340 },
+  ]}
+  edges={['u-tw', 'tw-tdb', 'tw-k', 'k-fo', 'fo-g', 'fo-tl:push tweet id', 'r-ts', 'ts-tl', 'ts~tdb:celebrity tweets']}
+  scenarios={[
+    { name: 'Normal user tweets', steps: ['u>tw: Store the tweet once in the tweets DB (id = Snowflake, time-sortable).', 'tw>k: Publish TweetCreated.', 'fo>g: Fan-out workers fetch the author\'s followers (say 300).', 'fo>tl: Push the tweet id onto each follower\'s Redis timeline list (cap ~800 ids).'] },
+    { name: 'Celebrity tweets', steps: ['u>tw: An account with 50M followers tweets: pushing to 50M lists would take minutes and huge write capacity.', '@fo: Skip fan-out for celebrities. Their tweets are fetched at read time instead.'] },
+    { name: 'Read home timeline', steps: ['r>ts: Load home timeline.', 'ts>tl: Read precomputed ids from the user\'s Redis list (fast).', 'ts>tdb: Merge in recent tweets from the few celebrities the user follows (pull), sort by id/time, hydrate tweet bodies (cache), rank.'] },
+  ]}
+/>
+
+| | Fan-out on write (push) | Fan-out on read (pull) | Hybrid |
+|---|---|---|---|
+| Read latency | very low | high (merge N timelines) | low |
+| Write cost | O(followers) per tweet | O(1) | O(followers) for normal users |
+| Celebrity problem | disastrous | fine | handled by pulling celebrities |
+| Inactive users | wasted work | none | skip fan-out to inactive users |
+
+## 5. Data model
+
+- `tweets` (sharded by tweet_id): id, author, text, media refs, created_at.
+- `user_tweets` (partition by author_id, ordered by tweet_id DESC): for user timelines and celebrity pulls.
+- `follows` (graph): follower → followee and reverse index (who follows X).
+- Timeline cache: Redis `timeline:{userId}` = list of tweet ids (only ids; bodies from a tweet cache).
+- Counters (likes, retweets): sharded counters / Redis, aggregated asynchronously.
+
+## 6. Deep dives
+
+<Deep title="Timeline cache sizing and rebuild" level="Advanced" open>
+800 ids × 8 bytes × 300M users ≈ 2 TB of Redis: feasible but only for **active** users (say last 30 days); rebuild inactive users' timelines on login (pull from followees). Replicate the cache for availability; it's derived data, so it can always be rebuilt.
+</Deep>
+
+<Deep title="Ranking, search and trends" level="Advanced">
+Modern timelines are ranked: candidates (from follows + recommendations) are scored by an ML model (engagement prediction), then mixed. Search: tweets indexed in near real time into an inverted index (Earlybird at Twitter). Trends: streaming counts of hashtags per region with time-decay ([Count-Min Sketch + heap](/m/hld-concepts/probabilistic-data-structures)).
+</Deep>
+
+<Deep title="Hot spots" level="Advanced">
+A viral tweet's like counter and its body become hot keys: cache the tweet body locally on timeline servers, use sharded/batched counters, and serve media through a CDN.
+</Deep>
+
+<Takeaways>
+- Timeline = the problem; precompute it in Redis.
+- Hybrid fan-out: push for normal users, pull for celebrities.
+- Store ids in timelines, bodies in a tweet cache; Snowflake ids for ordering.
+</Takeaways>

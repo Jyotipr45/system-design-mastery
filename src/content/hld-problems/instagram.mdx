@@ -1,0 +1,70 @@
+<Callout type="tldr">
+Instagram = **media upload pipeline** + **feed** + **social graph** + **engagement counters**. Photos go **directly to object storage** via pre-signed URLs, async workers create **multiple resolutions** and thumbnails, and a **CDN** serves them. Metadata lives in a sharded relational/KV store; the feed uses the same **hybrid fan-out** as Twitter; likes and comments use **sharded counters**; stories are ephemeral with a **24h TTL**.
+</Callout>
+
+## 1. Requirements
+
+- Upload photos/videos with captions; follow users; home feed; likes and comments; stories (24h).
+- 500M DAU; 100M uploads/day; feed load under 300 ms; images load fast worldwide.
+
+## 2. Estimates
+
+| | |
+|---|---|
+| Uploads | 100M/day ≈ 1,200/s |
+| Feed reads | 500M × 20 ≈ 10B/day ≈ 115K/s |
+| Media storage | 100M × (2 MB original + 4 renditions ≈ 1 MB) ≈ 300 TB/day → object storage tiers |
+| Egress | dominated by images/video → CDN |
+
+## 3. Upload path
+
+<Flow title="Photo upload and processing" height={360}
+  nodes={[
+    { id: 'app', label: 'Mobile app', kind: 'mobile', x: 80, y: 170 },
+    { id: 'api', label: 'Post API', kind: 'service', x: 290, y: 80 },
+    { id: 's3', label: 'Object storage', kind: 'storage', x: 290, y: 280, sub: 'originals' },
+    { id: 'q', label: 'Queue', kind: 'queue', x: 500, y: 280 },
+    { id: 'w', label: 'Media workers', kind: 'worker', x: 700, y: 280, sub: 'resize, thumbs, moderation' },
+    { id: 'meta', label: 'Posts DB', kind: 'db', x: 500, y: 80, sub: 'sharded by user' },
+    { id: 'cdn', label: 'CDN', kind: 'cdn', x: 880, y: 170 },
+    { id: 'fan', label: 'Feed fan-out', kind: 'stream', x: 700, y: 80 },
+  ]}
+  edges={['app-api', 'app-s3:pre-signed PUT', 's3-q:ObjectCreated', 'q-w', 'w-s3:renditions', 'api-meta', 'meta-fan', 's3~cdn']}
+  scenarios={[{ name: 'Post a photo', steps: [
+    'app>api: Request an upload: the API returns a pre-signed URL and a post id.',
+    'app>s3: The app uploads the original directly to object storage (resumable/multipart on bad networks).',
+    's3>q>w: An event triggers workers: create 150px/320px/640px/1080px versions (WebP/AVIF), run moderation/ML tagging.',
+    'api>meta: Once processed, the post becomes visible: metadata with media keys is committed.',
+    'meta>fan: Fan-out to followers\' feeds (hybrid push/pull, as in Twitter).',
+    's3>cdn: Clients fetch the right rendition for their screen from the CDN.',
+  ] }]}
+/>
+
+## 4. Data model
+
+| Data | Store | Key |
+|---|---|---|
+| Users, follows | sharded SQL (Instagram used PostgreSQL shards) | user_id |
+| Posts metadata | sharded SQL / Cassandra | shard by user_id; post_id = Snowflake-style (embeds shard id) |
+| Feed | Redis lists of post ids per user | user_id |
+| Likes | `likes(post_id, user_id)` + counters | post_id |
+| Comments | wide-column partitioned by post_id, ordered by time | post_id |
+| Stories | KV with 24h TTL | user_id |
+
+<Deep title="Counting likes at scale" level="Advanced" open>
+A viral post can get 100K likes/minute. Writing `UPDATE posts SET likes = likes + 1` on one row creates a hot row. Instead: record the like event (dedupe with `(post_id, user_id)` unique), increment **sharded counters** (`likes:post42:shard{0..15}`) or a Redis counter, and periodically flush aggregates to the DB. Display approximate counts ("1.2M") from the cache.
+</Deep>
+
+<Deep title="Instagram's id scheme" level="Advanced">
+Instagram generated 64-bit ids inside PostgreSQL: 41 bits time + 13 bits logical shard id + 10 bits sequence. The shard id inside the id means you can route any lookup without a directory, a nice variant of [Snowflake](/m/hld-problems/unique-id-generator).
+</Deep>
+
+<Deep title="Stories and Explore" level="Intermediate">
+Stories: ephemeral, TTL 24h, a "stories tray" ordered by closeness, viewed-state per viewer. Explore: candidate generation from embeddings/collaborative filtering, ranking models, heavy caching. Both are ranking/ML systems on top of the same storage.
+</Deep>
+
+<Takeaways>
+- Direct-to-storage uploads, async media processing, CDN delivery.
+- Sharded metadata; Snowflake-like ids with shard bits.
+- Hybrid fan-out feed; sharded counters for likes.
+</Takeaways>

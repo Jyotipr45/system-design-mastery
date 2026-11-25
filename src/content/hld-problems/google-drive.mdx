@@ -1,0 +1,68 @@
+<Callout type="tldr">
+A file sync service (Google Drive, Dropbox) splits files into **chunks** (~4 MB), stores them **content-addressed** by hash in object storage (automatic **dedup**, only changed chunks re-uploaded), keeps a **metadata service** (files, versions, chunk lists, permissions) in a strongly consistent DB, and pushes **change notifications** to other devices, which then pull changes. **Conflicts** (offline edits on two devices) create a "conflicted copy" or are merged.
+</Callout>
+
+## 1. Requirements
+
+- Upload/download files, sync across devices, share with permissions, version history, offline edits.
+- 50M DAU, 10 GB average per user, files up to 50 GB; reliable (no data loss), efficient bandwidth.
+
+## 2. Estimates
+
+Storage: 500M users × 10 GB = 5 EB logical; dedup and compression help a lot. Sync events: 50M users × 20 edits/day ≈ 12K metadata writes/s.
+
+## 3. Upload / sync flow
+
+<Flow title="Chunked upload and sync" height={380}
+  nodes={[
+    { id: 'a', label: 'Laptop (client)', kind: 'client', x: 80, y: 120, sub: 'watcher + chunker' },
+    { id: 'meta', label: 'Metadata service', kind: 'service', x: 330, y: 120 },
+    { id: 'mdb', label: 'Metadata DB', kind: 'db', x: 330, y: 280, sub: 'SQL, strongly consistent' },
+    { id: 'blk', label: 'Block storage', kind: 'storage', x: 600, y: 60, sub: 'chunks by SHA-256' },
+    { id: 'notif', label: 'Notification svc', kind: 'notify', x: 600, y: 220, sub: 'long poll / WS' },
+    { id: 'b', label: 'Phone (client)', kind: 'mobile', x: 860, y: 220 },
+  ]}
+  edges={['a-meta', 'meta-mdb', 'a-blk:upload missing chunks', 'meta-notif', 'notif-b', 'b~blk:download chunks']}
+  scenarios={[{ name: 'Edit a 200 MB file', steps: [
+    'a>meta: The client splits the file into 4 MB chunks, hashes each, and sends the list of hashes for a new version.',
+    'meta>mdb: The server replies which hashes it does NOT already have (dedup across versions and users).',
+    'a>blk: Upload only those chunks (say 2 of 50 changed). Pre-signed URLs, parallel, resumable.',
+    'meta>mdb: Commit the new version = ordered list of chunk hashes, atomically, with version number +1.',
+    'meta>notif>b: Other devices are notified "file X changed to v8".',
+    'b>blk: The phone fetches the new chunk list and downloads only the chunks it lacks.',
+  ] }]}
+/>
+
+## 4. Data model
+
+| Table | Fields |
+|---|---|
+| `files` | file_id, owner, parent_folder, name, latest_version, deleted |
+| `file_versions` | file_id, version, chunk_hashes[], size, modified_by, created_at |
+| `chunks` | hash (PK), storage location, size, ref_count |
+| `permissions` | file_id/folder_id, principal, role (viewer/editor/owner) |
+| `device_cursors` | user, device, last_seen_change_id (for incremental sync) |
+
+## 5. Deep dives
+
+<Deep title="Why content-addressed chunks?" level="Intermediate" open>
+- **Delta sync:** editing one part of a big file only changes some chunks. (Rolling-hash content-defined chunking, as in rsync, avoids every chunk shifting when bytes are inserted at the start.)
+- **Dedup:** identical chunks across versions and users are stored once (with care for privacy: per-user dedup prevents "does this file exist" probing).
+- **Integrity:** the hash verifies the bytes.
+- **Immutability:** chunks never change, so they're trivially cacheable and replicable.
+Garbage-collect chunks whose reference count reaches zero (after version retention expires).
+</Deep>
+
+<Deep title="Conflicts" level="Advanced">
+Each edit is based on a version. If the client uploads "v7 → v8" but the server is already at v8 from another device, the commit fails (optimistic concurrency). Options: keep both ("report (Asha's conflicted copy).docx"), or for documents with operational structure, merge (Google Docs uses operational transformation / CRDTs for real-time co-editing, a different system).
+</Deep>
+
+<Deep title="Consistency choices" level="Advanced">
+Metadata must be strongly consistent (a file tree with lost renames is a disaster), so it lives in a relational DB (sharded by user/namespace; Dropbox built Edgestore on MySQL). Blocks live in object storage with high durability. Notifications are best-effort; clients also poll periodically with their cursor, so a missed notification only delays sync.
+</Deep>
+
+<Takeaways>
+- Chunk + hash + dedup; upload/download only missing chunks.
+- Strongly consistent metadata with versioned chunk lists.
+- Notify then pull with cursors; handle conflicts with optimistic versions.
+</Takeaways>

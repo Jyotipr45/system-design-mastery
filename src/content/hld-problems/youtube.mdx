@@ -1,0 +1,79 @@
+<Callout type="tldr">
+YouTube = **upload + transcoding pipeline** + **adaptive streaming delivery** + metadata/search/recommendations. Uploaded videos are chunked, stored, and **transcoded in parallel** into many resolutions/codecs, then split into **2 to 10 second segments** with **HLS/DASH manifests**. Players fetch segments from a **CDN**, switching bitrate with network conditions (**adaptive bitrate**). Views and likes are counted asynchronously.
+</Callout>
+
+## 1. Requirements
+
+- Upload videos (up to hours long), watch with minimal buffering on any device, search, recommendations, comments, view counts.
+- 1B+ DAU, 500 hours of video uploaded per minute; playback start under 2 s; rebuffering rare.
+
+## 2. Estimates
+
+| | |
+|---|---|
+| Upload | 500 h/min ≈ 30,000 min of video per minute; ~1 GB/hour original → ~720 TB/day raw |
+| Transcoded | 5 to 10 renditions → several PB/day before dedup/cold tiers |
+| Watch egress | 1B × 1 h × ~2 Mbps ≈ **900 PB/day** → only a CDN (and ISP-embedded caches) can serve this |
+
+## 3. Upload and transcoding
+
+<Flow title="Upload pipeline" height={380}
+  nodes={[
+    { id: 'c', label: 'Creator', kind: 'user', x: 70, y: 180 },
+    { id: 'up', label: 'Upload service', kind: 'service', x: 250, y: 180, sub: 'resumable, chunked' },
+    { id: 'raw', label: 'Raw storage', kind: 'storage', x: 430, y: 60 },
+    { id: 'dag', label: 'Pipeline orchestrator', kind: 'cpu', x: 430, y: 180, sub: 'DAG of tasks' },
+    { id: 'tw', label: 'Transcode workers', kind: 'worker', x: 640, y: 180, sub: 'per chunk x resolution' },
+    { id: 'out', label: 'Encoded segments', kind: 'storage', x: 640, y: 320, sub: 'HLS/DASH + manifests' },
+    { id: 'meta', label: 'Metadata DB', kind: 'db', x: 430, y: 320 },
+    { id: 'cdn', label: 'CDN', kind: 'cdn', x: 880, y: 250 },
+  ]}
+  edges={['c-up', 'up-raw', 'up-dag', 'dag-tw', 'tw-out', 'dag-meta', 'out-cdn']}
+  scenarios={[{ name: 'Upload', steps: [
+    'c>up: Resumable upload (tus/multipart) so a 4 GB file survives flaky networks.',
+    'up>raw: Store the original safely first.',
+    'up>dag: Start a DAG: inspect, split into chunks (by GOP), transcode, generate thumbnails, run checks (copyright Content ID, moderation), extract audio/captions.',
+    'dag>tw: Thousands of chunk x resolution tasks run in parallel (144p...4K, H.264/VP9/AV1).',
+    'tw>out: Each rendition is cut into 2-6 s segments plus a manifest listing them.',
+    'dag>meta: Mark the video ready; low resolutions can go live before 4K finishes.',
+  ] }]}
+/>
+
+## 4. Playback with adaptive bitrate
+
+<Sequence title="HLS/DASH playback"
+  participants={['Player', 'Video API', 'CDN edge', 'Origin']}
+  messages={[
+    'Player>Video API: GET /watch/v123 | metadata, signed CDN URLs, recommendations',
+    'Player>CDN edge: GET master manifest | lists renditions: 240p, 480p, 720p, 1080p',
+    'Player>CDN edge: GET 480p segment 1 | start low for fast startup',
+    'CDN edge>Origin: miss for a rarely watched video | popular videos are already at the edge',
+    'Player>CDN edge: GET 1080p segment 2 | bandwidth is good: switch up',
+    'Player>CDN edge: GET 480p segment 3 | network got worse: switch down instead of buffering',
+  ]}
+/>
+
+## 5. Data and other components
+
+| Component | Notes |
+|---|---|
+| Video metadata | sharded SQL/Vitess (YouTube built Vitess for MySQL sharding) |
+| View counts | stream events to Kafka; aggregate in near real time; batch reconciliation removes bots |
+| Search | inverted index over titles, descriptions, captions |
+| Recommendations | candidate generation + ranking models from watch history |
+| Comments | wide-column partitioned by video id |
+| Hot vs cold storage | popular videos on CDN + SSD; long tail on cheaper storage, maybe fewer renditions |
+
+<Deep title="Why segments + manifests?" level="Intermediate" open>
+Small segments over plain HTTP are **cacheable by any CDN**, allow **bitrate switching at segment boundaries**, start playback without downloading the whole file, and make seeking cheap. The player's ABR algorithm uses throughput and buffer level to choose the next segment's quality.
+</Deep>
+
+<Deep title="Cost control" level="Advanced">
+Transcoding is CPU/GPU heavy: prioritise popular uploads, transcode the long tail lazily or with fewer renditions, use newer codecs (AV1) only where they pay off in egress savings. Deduplicate identical uploads by content hash. Egress is the dominant cost, which is why YouTube/Netflix place caches inside ISPs.
+</Deep>
+
+<Takeaways>
+- Resumable upload → DAG of parallel chunked transcodes → segments + manifests.
+- CDN delivery with adaptive bitrate (HLS/DASH).
+- Metadata sharded; views counted via streaming; tiered storage for the long tail.
+</Takeaways>

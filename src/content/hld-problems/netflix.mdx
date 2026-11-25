@@ -1,0 +1,66 @@
+<Callout type="tldr">
+Netflix differs from YouTube: a **curated, finite catalogue** uploaded by studios, watched by paying subscribers. So it **pre-encodes** every title into an **encoding ladder** (per-title / per-shot optimised), **pre-positions** content inside ISPs with its own CDN (**Open Connect**) during off-peak hours, runs the control plane (browse, auth, recommendations, playback licensing) on AWS microservices, and is famous for **resilience engineering** (Chaos Monkey, circuit breakers, multi-region failover).
+</Callout>
+
+## Requirements
+
+- 250M+ subscribers, streaming on TVs/phones; playback start under 2 s, minimal rebuffering, 4K/HDR.
+- Personalised home page; continue watching across devices; DRM.
+- Survive the loss of an entire AWS region.
+
+## Control plane vs data plane
+
+<Flow title="Netflix architecture" height={380}
+  nodes={[
+    { id: 'tv', label: 'TV app', kind: 'client', x: 80, y: 190 },
+    { id: 'gw', label: 'API gateway (Zuul)', kind: 'gateway', x: 290, y: 90, sub: 'AWS' },
+    { id: 'svc', label: 'Microservices', kind: 'service', x: 500, y: 90, sub: 'browse, profiles, playback' },
+    { id: 'rec', label: 'Recommendations', kind: 'search', x: 720, y: 40 },
+    { id: 'data', label: 'Cassandra / EVCache', kind: 'db', x: 720, y: 150 },
+    { id: 'oca', label: 'Open Connect box', kind: 'cdn', x: 290, y: 310, sub: 'inside your ISP' },
+    { id: 'fill', label: 'Origin / fill', kind: 'storage', x: 600, y: 310, sub: 'nightly pre-positioning' },
+  ]}
+  edges={['tv-gw:control plane', 'gw-svc', 'svc-rec', 'svc-data', 'tv-oca:video bytes', 'fill-oca:off-peak fill']}
+  scenarios={[{ name: 'Press play', steps: [
+    'tv>gw: The app talks to the control plane in AWS: who am I, what to show, may I play this title?',
+    'gw>svc: Playback service checks entitlement, issues a DRM licence and picks the best Open Connect servers for this device and network.',
+    'svc>rec: The home page rows come from personalisation services (precomputed, cached in EVCache).',
+    'tv>oca: Video segments stream from an Open Connect Appliance inside the viewer\'s ISP: very short path, no transit cost.',
+    'fill>oca: Popular titles were copied to those boxes overnight, predicted from viewing patterns.',
+  ] }]}
+/>
+
+## Key ideas
+
+| Idea | Why |
+|---|---|
+| Per-title / per-shot encoding | a cartoon needs fewer bits than an action film for the same quality; saves bandwidth without visible loss |
+| Encoding ladder × devices × codecs × DRM | hundreds of files per title, all produced before release |
+| Open Connect | own CDN embedded in ISPs; >95% of traffic served locally |
+| Proactive caching | catalogue is known, so content is pre-positioned off-peak instead of pulled on demand |
+| Microservices on AWS | independent teams, independent scaling of the control plane |
+| EVCache (Memcached) + Cassandra | low-latency reads, multi-region replication |
+
+<Deep title="Resilience engineering" level="Advanced" open>
+- **Chaos engineering:** Chaos Monkey kills instances in production; Chaos Kong drills losing a whole region.
+- **Hystrix-style circuit breakers and fallbacks:** if recommendations fail, show a generic row instead of an error.
+- **Multi-region active-active:** traffic can be shifted between AWS regions within minutes.
+- **Bulkheads and timeouts** everywhere; aggressive caching of personalisation results.
+See [Fault tolerance](/m/hld-concepts/fault-tolerance) and [Multi-region](/m/deep-dive/multi-region).
+</Deep>
+
+<Deep title="Netflix vs YouTube in one table" level="Intermediate">
+
+| | Netflix | YouTube |
+|---|---|---|
+| Content | curated, licensed, finite | user-generated, unbounded |
+| Encoding | offline, exhaustive, optimised per title | fast, at upload, scaled by popularity |
+| CDN strategy | push/pre-position into ISPs | pull-through caching + ISP caches |
+| Main challenge | quality per bit, global reliability | ingest scale, long tail storage |
+</Deep>
+
+<Takeaways>
+- Separate control plane (AWS microservices) from data plane (Open Connect CDN).
+- Pre-encode with per-title ladders; pre-position content in ISPs.
+- Design for failure: chaos testing, fallbacks, region evacuation.
+</Takeaways>
