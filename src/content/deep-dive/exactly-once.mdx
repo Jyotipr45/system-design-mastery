@@ -1,0 +1,53 @@
+<Callout type="tldr">
+**Exactly-once delivery** over an unreliable network is impossible (the two generals problem). What systems achieve is **effectively-once processing**: **at-least-once delivery + deduplication/idempotent effects**, or **atomic commits of output and progress** together. Kafka offers it within Kafka (idempotent producer + transactions + `read_committed`); Flink offers it for state (checkpoints) and to sinks that are transactional or idempotent. Side effects outside (emails, payments) still need idempotency keys.
+</Callout>
+
+## The three semantics
+
+| | Mechanism | Failure behaviour |
+|---|---|---|
+| At-most-once | commit progress before processing | crash = lost message |
+| At-least-once | commit progress after processing | crash = reprocessed message |
+| Effectively-exactly-once | progress and output committed atomically, or output idempotent | neither lost nor double-applied |
+
+## Kafka's exactly-once (read-process-write)
+
+<Sequence title="Kafka transactions"
+  participants={['Consumer-producer app', 'Input topic', 'Output topic', 'Transaction coordinator']}
+  messages={[
+    'Consumer-producer app>Input topic: poll records (offsets 100-149)',
+    'Consumer-producer app>Transaction coordinator: beginTransaction',
+    'Consumer-producer app>Output topic: send results (uncommitted)',
+    'Consumer-producer app>Transaction coordinator: sendOffsetsToTransaction(150) | progress is part of the txn',
+    'Consumer-producer app>Transaction coordinator: commitTransaction | outputs + offsets commit atomically',
+    'note Output topic: consumers with isolation.level=read_committed never see aborted results',
+  ]}
+/>
+
+<Callout type="think">
+Ask: **"Where does the effect land?"** Inside Kafka → Kafka transactions. Into a database → write the result and the consumed offset in the **same DB transaction** (and on restart, seek to the stored offset), or upsert with deterministic keys. To an external API (email, PSP) → idempotency keys at that API; there's no other way.
+</Callout>
+
+## Patterns for sinks
+
+| Sink | Technique |
+|---|---|
+| Kafka topic | transactions (`transactional.id`), `read_committed` consumers |
+| Relational DB | store offsets in the DB with the results; or upsert by deterministic id |
+| Key-value / OLAP | idempotent upserts (overwrite the aggregate for (key, window)) |
+| Object storage | write files with deterministic names, commit via atomic rename/manifest |
+| External APIs | idempotency keys; dedupe tables |
+
+<Deep title="Flink checkpoints in one paragraph" level="Advanced" open>
+Flink injects barriers into the stream; when an operator has seen barriers from all inputs it snapshots its state. Sources snapshot their offsets. A completed checkpoint is a consistent cut across the whole job. On failure, state and offsets roll back to the last checkpoint and replay; with a **two-phase-commit sink** (pre-commit on checkpoint, commit on completion), output also appears exactly once. See [Ad click aggregator](/m/hld-problems/ad-click-aggregator).
+</Deep>
+
+<Callout type="interview" title="Sample answer">
+*"True exactly-once delivery isn't achievable; I aim for exactly-once effects. Delivery is at-least-once, and processing is idempotent: each event has an id and I record it in the same transaction as the business change. Within Kafka pipelines I'd use the idempotent producer and transactions with read_committed consumers. For external side effects like payments I pass an idempotency key."*
+</Callout>
+
+<Takeaways>
+- Exactly-once = at-least-once + idempotence, or atomic output + progress.
+- Kafka transactions for Kafka-to-Kafka; offsets-in-DB or upserts for databases.
+- External effects need idempotency keys.
+</Takeaways>

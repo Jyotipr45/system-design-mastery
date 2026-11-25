@@ -1,0 +1,48 @@
+<Callout type="tldr">
+When the primary fails: **detect** it (health checks, timeouts), **elect/promote** the most up-to-date replica, **fence** the old primary so it can't accept writes (avoid **split brain**), **repoint clients** (DNS, proxy, or a virtual IP), and accept a **data-loss window** equal to unreplicated writes if replication was async (RPO). Writes fail for the failover time (RTO: seconds to a minute); reads can continue from replicas.
+</Callout>
+
+<Flow title="Failover sequence" height={330}
+  nodes={[
+    { id: 'app', label: 'App servers', kind: 'server', x: 90, y: 160 },
+    { id: 'px', label: 'Proxy / VIP', kind: 'lb', x: 300, y: 160, sub: 'PgBouncer, HAProxy, RDS endpoint' },
+    { id: 'p', label: 'Primary', kind: 'db', x: 540, y: 60, sub: 'DIES' },
+    { id: 'r1', label: 'Replica 1 (sync)', kind: 'db', x: 540, y: 180 },
+    { id: 'r2', label: 'Replica 2 (async)', kind: 'db', x: 540, y: 290 },
+    { id: 'orch', label: 'Orchestrator', kind: 'cpu', x: 800, y: 160, sub: 'Patroni + etcd' },
+  ]}
+  edges={['app-px', 'px-p', 'p-r1', 'p-r2', 'orch~p', 'orch~r1', 'orch~r2']}
+  scenarios={[{ name: 'Failover', steps: [
+    'orch>p: The orchestrator stops seeing the primary\'s heartbeat/lease in etcd for N seconds.',
+    'orch>r1: It promotes the most up-to-date replica (the synchronous one: zero data loss).',
+    '@p: The old primary\'s lease has expired, so even if it comes back it demotes itself (fencing / STONITH).',
+    'px>r1: The proxy/endpoint is repointed; apps reconnect and retry failed writes (idempotently).',
+    'r1>r2: Replica 2 re-follows the new primary.',
+  ] }]}
+/>
+
+## What to say
+
+| Topic | Answer |
+|---|---|
+| Detection | health checks + quorum (avoid one observer's network blip triggering failover) |
+| Choosing the new primary | highest replicated LSN / position; prefer the sync replica |
+| Split brain | leases/consensus (etcd, ZooKeeper), fencing tokens, STONITH; never two writable primaries |
+| Client redirection | DNS with low TTL (slow), proxy/VIP (fast), smart drivers with multiple hosts |
+| Data loss (RPO) | async replication can lose the last seconds of writes; semi-sync reduces it to zero for acked writes |
+| Downtime (RTO) | ~10 to 60 s managed (RDS Multi-AZ, Aurora under 30 s) |
+| App behaviour | retries with backoff for writes, idempotency to avoid duplicates, circuit breakers, read-only degraded mode |
+
+<Callout type="think">
+Ask the interviewer what matters more: **zero data loss** (synchronous replica, slower writes) or **availability and latency** (async replicas, accept a small loss window). Then design the replication mode and failover automation accordingly.
+</Callout>
+
+<Deep title="What about auto-increment ids and lost writes?" level="Advanced">
+With async replication, writes acknowledged by the old primary may be missing on the new one. If ids are auto-increment, the new primary can reuse ids that external systems (caches, other services) already saw, corrupting references. Use globally unique ids (UUID/Snowflake) and reconcile lost writes from the old primary's WAL if recoverable.
+</Deep>
+
+<Takeaways>
+- Detect with quorum, promote the most current replica, fence the old one.
+- Repoint clients quickly; retries must be idempotent.
+- Sync replication trades latency for RPO = 0.
+</Takeaways>

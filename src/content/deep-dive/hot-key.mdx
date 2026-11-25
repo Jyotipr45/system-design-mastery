@@ -1,0 +1,40 @@
+<Callout type="tldr">
+When one key (a viral post, a flash-sale item, a celebrity profile) gets a huge share of traffic, one cache/DB node saturates. Defences: **local in-process caching** with short TTLs (absorbs most reads), **replicating the hot key** across nodes (read a random copy), **request coalescing**, **splitting writes** (sharded counters), **detecting hot keys** automatically, and **rate limiting** abusive clients.
+</Callout>
+
+## Reads vs writes
+
+| Hot reads | Hot writes |
+|---|---|
+| L1 local cache (Caffeine) with 1 to 5 s TTL on every app server | sharded counters: `likes:post:42:{0..15}`, sum on read |
+| replicate key: `item:42#r{0..7}` on different shards | buffer increments in memory, flush every second |
+| read from cache replicas | queue writes and apply in batches |
+| CDN for public content | single-writer per key via partitioned queue |
+| coalesce concurrent misses | CRDT counters for multi-region |
+
+<Flow title="Absorbing a hot read key" height={300}
+  nodes={[
+    { id: 'u', label: '200K req/s for item:42', kind: 'user', x: 90, y: 150 },
+    { id: 'a1', label: 'App 1 L1 cache', kind: 'server', x: 340, y: 60 },
+    { id: 'a2', label: 'App N L1 cache', kind: 'server', x: 340, y: 240 },
+    { id: 'c0', label: 'Redis copy #0', kind: 'cache', x: 620, y: 60 },
+    { id: 'c1', label: 'Redis copy #1', kind: 'cache', x: 620, y: 150 },
+    { id: 'c2', label: 'Redis copy #2', kind: 'cache', x: 620, y: 240 },
+  ]}
+  edges={['u-a1', 'u-a2', 'a1-c0', 'a1~c1', 'a2-c2']}
+  scenarios={[{ name: 'Layers', steps: ['u>a1: 99% of requests are served from each server\'s local memory (1-2 s TTL): zero network.', 'a1>c0: Local misses go to one of several replicas of the hot key, picked at random.', 'a2>c2: Load on any single Redis node drops by the replica count.'] }]}
+/>
+
+<Callout type="think">
+Ask: **"Can I detect hot keys before they hurt?"** Sample requests and count with a Count-Min Sketch or top-K in each app server, or use Redis `--hotkeys`/monitoring. Automatically promote detected hot keys into the local cache and replicated layout.
+</Callout>
+
+<QA q="How do you show an accurate like count for a viral post?">
+You usually don't need exact real-time: increment sharded counters (or buffer and batch), display an aggregated value cached for a few seconds ("1.2M"), and reconcile asynchronously. Dedupe likes by (post, user) separately.
+</QA>
+
+<Takeaways>
+- Local caches absorb hot reads; replicate hot keys across nodes.
+- Shard hot write counters; batch and buffer.
+- Detect hot keys automatically and adapt.
+</Takeaways>

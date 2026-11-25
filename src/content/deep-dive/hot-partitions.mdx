@@ -1,0 +1,39 @@
+<Callout type="tldr">
+A hot partition is a shard receiving a disproportionate share of traffic or data, so the whole system is limited by one node. Causes: **low-cardinality or skewed keys** (country, celebrity user), **monotonic keys** (timestamps, auto-increment ids with range partitioning), or **temporal bursts**. Fixes: **better shard keys** (high cardinality, hashed), **salting/splitting hot keys**, **adaptive splitting** of busy ranges, **caching**, and **write buffering**.
+</Callout>
+
+<JavaFile path="hld/sharding/Demo.java" title="Range by timestamp sends all new writes to one shard; salting spreads a hot key" />
+
+## Diagnose then fix
+
+| Cause | Symptom | Fix |
+|---|---|---|
+| Monotonic key + range partitioning | all new writes hit the last shard | hash the key, or prefix with a hash/bucket (`bucket = hash(id) % 16`) |
+| Skewed values (one tenant/celebrity) | one key ≫ others | **salting**: `key#0..N` spread over shards; reads fan in |
+| Low-cardinality key | few partitions used at all | compound key (country + user_id) |
+| Bursty access to a time window | today's partition is hot | time + hash bucket composite keys |
+| Hot range in range-sharded stores | one tablet overloaded | **auto split** (Bigtable, DynamoDB adaptive capacity, CockroachDB load-based splitting) |
+
+<Flow title="Salting a hot key" height={280}
+  nodes={[
+    { id: 'w', label: 'Writes for user:celeb', kind: 'user', x: 90, y: 140 },
+    { id: 'r', label: 'Router', kind: 'gateway', x: 300, y: 140, sub: 'append #rand(0..3)' },
+    { id: 's0', label: 'Shard A', kind: 'db', x: 560, y: 40, sub: 'celeb#0' },
+    { id: 's1', label: 'Shard B', kind: 'db', x: 560, y: 110, sub: 'celeb#1' },
+    { id: 's2', label: 'Shard C', kind: 'db', x: 560, y: 180, sub: 'celeb#2' },
+    { id: 's3', label: 'Shard D', kind: 'db', x: 560, y: 250, sub: 'celeb#3' },
+    { id: 'rd', label: 'Reader', kind: 'client', x: 820, y: 140, sub: 'reads all 4, merges' },
+  ]}
+  edges={['w-r', 'r-s0', 'r-s1', 'r-s2', 'r-s3', 'rd~s0', 'rd~s1', 'rd~s2', 'rd~s3']}
+  scenarios={[{ name: 'Salting', steps: ['w>r: Writes for one very hot key are spread by appending a random suffix.', 'r>s2: Each sub-key lands on a different shard, so write load is divided by 4.', 'rd>s0: Reads must query all sub-keys and merge (cost moves to reads). Only salt keys known to be hot.'] }]}
+/>
+
+<Callout type="think">
+Ask: **"What is the distribution of my key, today and in two years?"** A key that is uniform now (city) may skew later (one city grows 100x). Prefer high-cardinality keys aligned with access patterns, measure per-partition load, and keep a playbook (salt, split, cache) for the keys that still turn hot.
+</Callout>
+
+<Takeaways>
+- Hot partitions come from skewed or monotonic keys.
+- Hash or bucket keys; salt known hot keys; split hot ranges.
+- Measure per-partition load continuously.
+</Takeaways>

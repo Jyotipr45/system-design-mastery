@@ -1,0 +1,40 @@
+<Callout type="tldr">
+Async replicas lag behind the primary (milliseconds normally, seconds or minutes under load). Users then see **stale data**: their own update missing, data going backwards between refreshes, or answers before questions. Fix by **routing selectively**: read-your-writes (read from primary briefly after a write, or wait for the replica to reach the write's position), **monotonic reads** (sticky replica per user), **causal consistency** (same partition for related data), and by **monitoring and bounding lag**.
+</Callout>
+
+## The three anomalies and fixes
+
+| Anomaly | Example | Fix |
+|---|---|---|
+| Read-your-writes violated | user edits profile, refresh shows old name | read from primary for N seconds after a write; or include the write's LSN/timestamp in the session and only read from replicas that have applied it |
+| Monotonic reads violated | comment appears, then disappears on refresh | pin each user/session to one replica (hash of user id) |
+| Consistent prefix violated | a reply visible before the question | keep causally related writes in the same partition/replica; causal metadata |
+
+<Sequence title="Read-your-writes with a write token"
+  participants={['Client', 'App', 'Primary', 'Replica']}
+  messages={[
+    'Client>App: update profile',
+    'App>Primary: UPDATE ... -> commit at LSN 9001',
+    'App-->Client: ok + cookie last_write_lsn=9001',
+    'Client>App: GET profile (cookie lsn=9001)',
+    'App>Replica: has replay LSN >= 9001? | pg_last_wal_replay_lsn()',
+    'note App: yes -> read replica; no -> read primary (or wait briefly)',
+  ]}
+/>
+
+<Callout type="think">
+Ask: **"Which reads must reflect the user's own recent writes, and which can be slightly stale?"** Usually only the user's own data right after they change it. Route those carefully and keep everything else on replicas.
+</Callout>
+
+## Operational measures
+
+- Monitor lag (`replica_lag_seconds`) and alert; remove badly lagging replicas from the read pool automatically.
+- Find causes: long-running queries on replicas, heavy write bursts, network, single-threaded replay.
+- For truly critical reads (balance before a payment), always read from the primary.
+- Product tricks: optimistic UI (show the user's change locally), "your changes may take a few seconds".
+
+<Takeaways>
+- Lag is inevitable with async replicas.
+- Read-your-writes, monotonic reads, consistent prefix: know each fix.
+- Route critical reads to the primary; monitor and evict lagging replicas.
+</Takeaways>
