@@ -1,0 +1,76 @@
+<Callout type="tldr">
+Chess is a **polymorphism** showcase: each `Piece` subclass knows **how it moves**; the `Board` knows **what is where**; the `Game` knows **whose turn it is and whether a move is legal**. Generate **pseudo-legal** moves per piece, then filter out moves that leave your own king in check by **make-move, test, undo**. Checkmate = in check with no legal moves; stalemate = not in check with no legal moves.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Full rules (castling, en passant, promotion choice, 50-move rule, threefold repetition)? Two humans or vs computer? Timers? Move history and undo? Online?* In 60 minutes, implement standard movement, captures, check, checkmate, stalemate and auto-queen promotion; list the special rules as extensions.
+</Callout>
+
+## Step 2: Model
+
+<ClassDiagram title="Chess"
+  classes={[
+    { name: 'Game', x: 10, y: 10, w: 220, fields: ['- board, turn, status', '- history'], methods: ['+ move(from, to): GameStatus'] },
+    { name: 'Board', x: 280, y: 10, w: 240, fields: ['- grid: Piece[8][8]'], methods: ['+ at(pos), move, undo', '+ attacked(pos, by)', '+ legalMoves(color)'] },
+    { name: 'Piece', kind: 'abstract', x: 580, y: 10, w: 220, fields: ['# color'], methods: ['+ targets(board, from)', '# slide(dirs), jumps(deltas)'] },
+    { name: 'King', x: 420, y: 250, w: 90 },
+    { name: 'Queen', x: 520, y: 250, w: 90 },
+    { name: 'Rook', x: 620, y: 250, w: 80 },
+    { name: 'Bishop', x: 710, y: 250, w: 90 },
+    { name: 'Knight', x: 810, y: 250, w: 90 },
+    { name: 'Pawn', x: 520, y: 340, w: 90 },
+  ]}
+  relations={[
+    { from: 'Game', to: 'Board', type: 'composition' },
+    { from: 'Board', to: 'Piece', type: 'aggregation', toCard: '0..32' },
+    { from: 'King', to: 'Piece', type: 'inherits' },
+    { from: 'Queen', to: 'Piece', type: 'inherits' },
+    { from: 'Rook', to: 'Piece', type: 'inherits' },
+    { from: 'Bishop', to: 'Piece', type: 'inherits' },
+    { from: 'Knight', to: 'Piece', type: 'inherits' },
+    { from: 'Pawn', to: 'Piece', type: 'inherits' },
+  ]}
+/>
+
+<Callout type="tip" title="This is where inheritance IS right">
+Unlike the parking lot, pieces genuinely differ in **behaviour** (movement), share a stable contract, and the set of piece types never changes. A shallow `Piece` hierarchy with shared `slide`/`jumps` helpers is clean. Queen = rook directions + bishop directions, reusing `slide`.
+</Callout>
+
+## Legal move generation
+
+<Sequence title="Is e2-e4 legal?"
+  participants={['Game', 'Board', 'Pawn', 'Other pieces']}
+  messages={[
+    'Game>Board: legalMoves(WHITE)',
+    'Board>Pawn: targets(board, e2) | movement rules + blocking',
+    'Pawn-->Board: e3, e4',
+    'Board>Board: make move e2-e4 temporarily',
+    'Board>Other pieces: does any BLACK piece attack the white king?',
+    'Other pieces-->Board: no',
+    'Board>Board: undo the move | keep it as legal',
+    'Board-->Game: list of legal moves includes e2-e4',
+  ]}
+/>
+
+## Code
+
+<JavaFolder dir="lld/chess" title="Chess: full implementation" />
+
+The demo plays **Scholar's mate** and detects checkmate on `Qxf7#`.
+
+<Deep title="Special rules as extensions" level="Advanced">
+- **Castling:** track whether king/rooks have moved; squares between empty and not attacked.
+- **En passant:** store the last double pawn push in Game.
+- **Promotion choice:** move API takes an optional piece type.
+- **Draws:** 50-move counter (reset on pawn move/capture), threefold repetition (hash positions, Zobrist hashing).
+- **Undo/replay:** store moves as [Command](/m/patterns/command) objects with captured piece and flags.
+- **Performance:** real engines use bitboards (64-bit masks per piece type) instead of an 8×8 array.
+</Deep>
+
+<Takeaways>
+- Pieces own movement (polymorphism), Board owns placement, Game owns rules and turns.
+- Pseudo-legal generation, then filter by make/test/undo.
+- Checkmate and stalemate from "in check?" × "any legal move?".
+</Takeaways>

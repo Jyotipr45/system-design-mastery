@@ -1,0 +1,54 @@
+<Callout type="tldr">
+Model **Board**, **Player**, **Game** and a **MoveStrategy** (human, bot). The trick interviewers look for: **O(1) win detection**. Keep a counter per row, column and both diagonals; add +1 for X and -1 for O. If any counter reaches ±n after a move, that player won. No scanning the board, and it works for any n×n.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *3×3 only or n×n? Two players or more? Human vs computer? Undo? Win condition always a full line, or k in a row (Gomoku)?* For n×n with full lines, the counter trick works. For k-in-a-row on a large board, you check outward from the last move in 4 directions (O(k)).
+</Callout>
+
+## Step 2: Model
+
+<ClassDiagram title="Tic Tac Toe"
+  classes={[
+    { name: 'TicTacToe', x: 10, y: 10, w: 220, fields: ['- board: Board', '- players: List<Player>', '- turn, status'], methods: ['+ move(r, c): GameStatus', '+ playOut()'] },
+    { name: 'Board', x: 300, y: 10, w: 220, fields: ['- cells: Mark[][]', '- rows[], cols[], diag, anti'], methods: ['+ place(r, c, mark): boolean won', '+ isFree, full'] },
+    { name: 'MoveStrategy', kind: 'interface', x: 580, y: 20, w: 210, methods: ['+ nextMove(board, me)'] },
+    { name: 'Player', kind: 'record', x: 10, y: 230, fields: ['name, mark'] },
+    { name: 'GameStatus', kind: 'enum', x: 300, y: 230, fields: ['IN_PROGRESS, X_WON', 'O_WON, DRAW'] },
+  ]}
+  relations={[
+    { from: 'TicTacToe', to: 'Board', type: 'composition' },
+    { from: 'TicTacToe', to: 'Player', type: 'aggregation', toCard: '2..*' },
+    { from: 'TicTacToe', to: 'MoveStrategy', type: 'association' },
+  ]}
+/>
+
+## O(1) win check
+
+<Steps>
+<Step title="Keep counters">`rows[n]`, `cols[n]`, `diag`, `anti`.</Step>
+<Step title="On each move at (r, c)">Add +1 (X) or -1 (O) to `rows[r]`, `cols[c]`, to `diag` if `r == c`, and to `anti` if `r + c == n - 1`.</Step>
+<Step title="Check only what changed">If any of those reaches `n` or `-n`, the mover won. A draw is when all n² cells are filled with no winner.</Step>
+</Steps>
+
+## Code
+
+<JavaFolder dir="lld/tictactoe" title="Tic Tac Toe: full implementation" />
+
+<Deep title="Making the bot unbeatable" level="Advanced">
+The included bot plays "win, else block, else centre, else first free". For perfect play on 3×3, use **minimax** (try every move recursively, score +1/-1/0) with alpha-beta pruning; the game tree is small (under 550,000 positions). That's a nice extension to mention: it's just another `MoveStrategy`.
+</Deep>
+
+## Extensions
+
+- More players or symbols: counters per player instead of ±1.
+- Undo: [Command](/m/patterns/command) with a move stack; counters are easy to reverse.
+- Online multiplayer: game state on a server, moves validated there (never trust clients), WebSockets for updates.
+
+<Takeaways>
+- Board, Player, Game, MoveStrategy.
+- O(1) win check with row/column/diagonal counters.
+- Validate moves and game status centrally in Game.
+</Takeaways>

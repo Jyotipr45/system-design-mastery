@@ -1,0 +1,66 @@
+<Callout type="tldr">
+A task scheduler keeps jobs in a **min-heap ordered by next run time**. One **dispatcher thread** sleeps until the earliest job is due (waking early if a sooner job arrives), then hands it to a **worker pool**. A **Schedule strategy** (once, fixed rate, fixed delay, cron) computes the next run. Failures are **retried with exponential backoff**, and jobs can be **cancelled**. This is exactly how `ScheduledThreadPoolExecutor` works inside.
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *One-time and recurring jobs? Fixed rate or fixed delay? Cron expressions? Priorities? Retries? Cancellation? What if a job runs longer than its period? Persistence across restarts? Single machine or cluster?* The core is the **data structure** (heap) and the **thread coordination** (sleep until due, wake on new earlier job).
+</Callout>
+
+## Step 2: Design
+
+<Flow title="Dispatcher and workers" height={300}
+  nodes={[
+    { id: 'api', label: 'schedule()', kind: 'client', x: 100, y: 150 },
+    { id: 'pq', label: 'Min-heap', kind: 'queue', x: 330, y: 150, sub: 'ordered by runAt' },
+    { id: 'd', label: 'Dispatcher', kind: 'timer', x: 560, y: 150, sub: 'awaits earliest' },
+    { id: 'w1', label: 'Worker 1', kind: 'worker', x: 830, y: 60 },
+    { id: 'w2', label: 'Worker 2', kind: 'worker', x: 830, y: 150 },
+    { id: 'w3', label: 'Worker 3', kind: 'worker', x: 830, y: 240 },
+  ]}
+  edges={['api-pq:offer + signal', 'pq-d:peek/poll', 'd-w1', 'd-w2', 'd-w3', 'w2~pq:re-enqueue next run']}
+  scenarios={[{ name: 'Lifecycle', steps: [
+    'api>pq: A job is added to the heap and the dispatcher is signalled (it might be earlier than what it was waiting for).',
+    'pq>d: The dispatcher peeks the earliest job and waits exactly until its runAt (Condition.await with timeout).',
+    'd>w2: When due, it polls the job and submits it to the worker pool, then goes back to waiting.',
+    'w2>pq: After running, recurring jobs compute their next time via the Schedule strategy and are re-enqueued. Failures are re-enqueued with backoff.',
+  ] }]}
+/>
+
+## Fixed rate vs fixed delay
+
+| | Fixed rate | Fixed delay |
+|---|---|---|
+| Next run | previous **scheduled** time + period | previous **finish** time + delay |
+| Long job | runs catch up back to back | gap is always kept |
+| Use for | heartbeats, metrics every 10s | cleanup jobs, polling that must not overlap |
+
+## Code
+
+<JavaFolder dir="lld/scheduler" title="Task scheduler: full implementation" />
+
+<Deep title="Why one dispatcher plus a pool, not one thread per job?" level="Intermediate" open>
+Thousands of jobs would mean thousands of sleeping threads. A single dispatcher waiting on a heap uses one thread no matter how many jobs exist; the bounded worker pool caps concurrency. The `Condition.await(timeout)` is the key trick: sleep until the earliest job, but **wake immediately** if `schedule()` signals that something earlier arrived.
+</Deep>
+
+<Deep title="Heap ordering and tie-breaks" level="Intermediate">
+Jobs compare by `runAt`, then **priority** (higher first), then a **sequence number** (FIFO among equals). Without the sequence tie-break, equal jobs come out in arbitrary order, which makes behaviour non-deterministic and tests flaky.
+</Deep>
+
+<Deep title="Distributed schedulers (HLD)" level="Advanced">
+In a cluster, every instance running the same scheduler would execute each job N times. Options: **leader election** (only the leader dispatches), **DB-based locking** (Quartz clustered mode, ShedLock: a row lock per job run), or partition jobs across nodes by hash. Persist jobs in a database so they survive restarts, and make jobs **idempotent** because at-least-once execution is the realistic guarantee. Systems: Quartz, Airflow, Temporal, Kubernetes CronJobs.
+</Deep>
+
+## Extensions
+
+- Cron schedules: parse a cron expression into a `Schedule` that computes the next matching time.
+- Job dependencies (DAG): run B after A succeeds, topological ordering (Airflow).
+- Timeouts per job: `future.get(timeout)` and cancel.
+- Misfire policy: what to do if the scheduler was down when a job was due (run now, skip, run all missed).
+
+<Takeaways>
+- Min-heap by run time + one dispatcher + worker pool.
+- Await until the earliest job; signal on earlier insertions.
+- Schedule as a strategy; retries with backoff; idempotent jobs.
+</Takeaways>

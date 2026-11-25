@@ -1,0 +1,56 @@
+<Callout type="tldr">
+The key insight: **snakes and ladders are the same thing**, a jump from one cell to another. Store them in one `Map<from, to>` instead of building a `Snake`/`Ladder` class hierarchy. Make the **dice a strategy** (random, fixed sequence for tests, two dice), use a **queue for turns**, and validate the board (no jump starting where another ends, no cycles).
+</Callout>
+
+## Step 1: Clarify requirements
+
+<Callout type="think">
+Ask: *Board size? Number of players? Does rolling a 6 give another turn? Must you land exactly on the last cell? Multiple dice? Can a snake's tail be a ladder's bottom?* Each rule becomes a small, local piece of logic.
+</Callout>
+
+## Step 2: Model
+
+<ClassDiagram title="Snake and ladder"
+  classes={[
+    { name: 'SnakeAndLadder', x: 10, y: 10, w: 240, fields: ['- board: Board', '- turns: Deque<Player>', '- position: Map<Player,Integer>', '- dice: Dice'], methods: ['+ playTurn(): String'] },
+    { name: 'Board', x: 320, y: 10, w: 220, fields: ['- size', '- jumps: Map<from, to>'], methods: ['+ addSnake(head, tail)', '+ addLadder(bottom, top)', '+ resolve(cell)'] },
+    { name: 'Dice', kind: 'interface', x: 600, y: 20, methods: ['+ roll(): int'] },
+    { name: 'RandomDice', x: 520, y: 200, w: 130 },
+    { name: 'FixedDice', x: 670, y: 200, w: 120 },
+  ]}
+  relations={[
+    { from: 'SnakeAndLadder', to: 'Board', type: 'composition' },
+    { from: 'SnakeAndLadder', to: 'Dice', type: 'association' },
+    { from: 'RandomDice', to: 'Dice', type: 'implements' },
+    { from: 'FixedDice', to: 'Dice', type: 'implements' },
+  ]}
+/>
+
+<Callout type="tip" title="Why a FixedDice?">
+Random dice make tests non-deterministic. Injecting a `Dice` lets tests replay exact sequences ("roll 3, then 6, then 2") and assert positions. The same idea as injecting a Clock: **control your sources of randomness and time.**
+</Callout>
+
+## Code
+
+<JavaFolder dir="lld/snakeladder" title="Snake and ladder: full implementation" />
+
+## Rules as small, local decisions
+
+| Rule | Where it lives |
+|---|---|
+| Must land exactly on 100 | `playTurn`: overshoot → stay |
+| Six gives another turn | `turns.addFirst(p)` instead of `addLast` |
+| Snakes/ladders | `board.resolve(cell)` |
+| Valid board | `Board.add` rejects jumps that start or end on another jump |
+
+<Deep title="Interesting follow ups" level="Intermediate">
+- **Minimum dice throws to win:** BFS over cells 1..100 with edges for rolls 1..6 (classic graph question, LeetCode 909).
+- **Expected number of turns:** Markov chain / dynamic programming.
+- **Multiplayer online:** server-authoritative state, turn timer, reconnection.
+</Deep>
+
+<Takeaways>
+- One jump map for snakes and ladders.
+- Dice as an injected strategy.
+- Turn order with a deque; rules stay local and simple.
+</Takeaways>
