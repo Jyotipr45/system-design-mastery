@@ -1,0 +1,70 @@
+<Callout type="tldr">
+**Abstract Factory** provides an interface for creating **families of related objects** without naming their concrete classes. Choose the family once (India vs Europe, light theme vs dark theme, AWS vs GCP) and every product you get is guaranteed to be compatible with the others.
+</Callout>
+
+<Callout type="analogy">
+IKEA sells furniture in collections. If you pick the "Hemnes" collection, the bed, wardrobe and side table all match. You don't accidentally get a modern glass table with a rustic wooden bed. Choosing the collection is choosing the factory.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Do I have several kinds of objects that must vary TOGETHER?"** If payment, invoice and tax rules all change per country, and mixing them would be a bug (UPI payment with a VAT invoice), you have a family. One factory per family enforces consistency.
+</Callout>
+
+<JavaFile path="patterns/abstractfactory/Demo.java" />
+
+<ClassDiagram title="One factory per family"
+  classes={[
+    { name: 'RegionFactory', kind: 'interface', x: 250, y: 10, methods: ['+ payments(): PaymentProcessor', '+ invoices(): InvoiceFormatter', '+ tax(): TaxPolicy'] },
+    { name: 'IndiaFactory', x: 70, y: 190 },
+    { name: 'EuropeFactory', x: 450, y: 190 },
+    { name: 'Checkout', x: 20, y: 30, w: 170, methods: ['+ run(amount)'] },
+    { name: 'UpiProcessor', x: 0, y: 320, w: 150 },
+    { name: 'GstInvoice', x: 160, y: 320, w: 130 },
+    { name: 'SepaProcessor', x: 400, y: 320, w: 150 },
+    { name: 'VatInvoice', x: 560, y: 320, w: 130 },
+  ]}
+  relations={[
+    { from: 'IndiaFactory', to: 'RegionFactory', type: 'implements' },
+    { from: 'EuropeFactory', to: 'RegionFactory', type: 'implements' },
+    { from: 'Checkout', to: 'RegionFactory', type: 'association' },
+    { from: 'IndiaFactory', to: 'UpiProcessor', type: 'dependency', label: 'creates' },
+    { from: 'IndiaFactory', to: 'GstInvoice', type: 'dependency' },
+    { from: 'EuropeFactory', to: 'SepaProcessor', type: 'dependency', label: 'creates' },
+    { from: 'EuropeFactory', to: 'VatInvoice', type: 'dependency' },
+  ]}
+/>
+
+## Trade-offs
+
+| Pro | Con |
+|---|---|
+| Families are always consistent | Adding a new **product type** (e.g. ShippingCalculator) changes every factory |
+| Switch the whole family in one line | More interfaces and classes |
+| Client code never names concrete classes | Overkill if there is only one family |
+
+<Callout type="tip">
+Adding a new **family** (a new country) is easy: one factory plus its products. Adding a new **product** is hard: every factory must implement it. Use Abstract Factory when families grow more often than product types.
+</Callout>
+
+<Deep title="Real world examples" level="Intermediate">
+
+- Cross-platform UI toolkits: `WindowsFactory` / `MacFactory` producing buttons, menus, dialogs.
+- JDBC: a `Connection` acts as a factory for `Statement`s and `PreparedStatement`s that all match one database vendor.
+- `javax.xml.parsers.DocumentBuilderFactory`, `TransformerFactory`.
+- Multi-cloud SDK wrappers: `StorageClient`, `QueueClient`, `SecretsClient` per cloud.
+- Test vs production: a `TestInfraFactory` returning in-memory fakes for all infrastructure.
+</Deep>
+
+## Interview questions
+
+<QA q="How is Abstract Factory related to Factory Method?">
+Each creation method in an Abstract Factory is often implemented as a Factory Method, and concrete factories are often Singletons. Abstract Factory is about families; Factory Method about a single product chosen by subclasses.
+</QA>
+
+<Takeaways>
+- Families of related objects, created together, always compatible.
+- Easy to add families, hard to add product types.
+- Choose the factory once at startup or per tenant.
+</Takeaways>

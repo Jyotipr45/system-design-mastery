@@ -1,0 +1,87 @@
+<Callout type="tldr">
+A design pattern is a **named, proven solution to a recurring design problem**. The 23 "Gang of Four" patterns fall into three groups: **creational** (how objects are created), **structural** (how objects are composed), and **behavioural** (how objects communicate and share responsibility). Learn each pattern as *problem → forces → solution → trade-off*, never as a code template to paste.
+</Callout>
+
+<Callout type="analogy">
+Chess openings have names (Sicilian, Queen's Gambit) so players can discuss complex ideas in one word. Patterns give engineers the same vocabulary: "put a decorator around the client for retries" says in 8 words what would otherwise take a page.
+</Callout>
+
+## How to think about patterns
+
+<Callout type="think">
+Never start with "which pattern should I use?". Start with: **"What is going to change, and what must stay stable?"** Then:
+- If **object creation** varies or is complex → creational patterns.
+- If you need to **fit, wrap or combine** objects → structural patterns.
+- If **behaviour or algorithms** vary, or objects must **react to each other** → behavioural patterns.
+</Callout>
+
+<Cards cols={3}>
+<Card title="Creational" icon="🏭">
+[Singleton](/m/patterns/singleton), [Factory Method](/m/patterns/factory), [Abstract Factory](/m/patterns/abstract-factory), [Builder](/m/patterns/builder), [Prototype](/m/patterns/prototype)
+</Card>
+<Card title="Structural" icon="🧱">
+[Adapter](/m/patterns/adapter), [Decorator](/m/patterns/decorator), [Proxy](/m/patterns/proxy), [Composite](/m/patterns/composite), [Facade](/m/patterns/facade), [Bridge](/m/patterns/bridge), [Flyweight](/m/patterns/flyweight)
+</Card>
+<Card title="Behavioural" icon="🔄">
+[Strategy](/m/patterns/strategy), [Observer](/m/patterns/observer), [State](/m/patterns/state), [Command](/m/patterns/command), [Chain of Responsibility](/m/patterns/chain-of-responsibility), [Template Method](/m/patterns/template-method), [Iterator](/m/patterns/iterator), [Mediator](/m/patterns/mediator), [Memento](/m/patterns/memento), [Visitor](/m/patterns/visitor)
+</Card>
+</Cards>
+
+## The master cheat sheet: problem → pattern
+
+| You hear / you see | Pattern | One-line idea |
+|---|---|---|
+| "different ways to calculate / route / sort / price" | **Strategy** | Swap algorithms behind an interface |
+| "behaviour depends on current status; illegal actions in some states" | **State** | One class per state, states decide transitions |
+| "when X happens, notify A, B, C" | **Observer** | Subscribers register for events |
+| "create objects without hard-coding the class" | **Factory** | Centralise or delegate creation |
+| "families of related objects that must match" | **Abstract Factory** | One factory per family |
+| "many optional parameters, readable construction" | **Builder** | Step-by-step construction, validate at build |
+| "copy a configured object" | **Prototype** | Clone and tweak |
+| "exactly one shared instance" | **Singleton** | Controlled single instance (prefer DI) |
+| "third party API does not match our interface" | **Adapter** | Translate interfaces |
+| "add responsibilities dynamically, combinable" | **Decorator** | Wrap with the same interface |
+| "control access, lazy load, cache, remote" | **Proxy** | Stand-in with the same interface |
+| "tree of items where groups behave like items" | **Composite** | Uniform interface for leaf and group |
+| "simplify a complex subsystem for common use" | **Facade** | One entry point |
+| "two dimensions vary independently" | **Bridge** | Abstraction holds implementation |
+| "millions of similar objects eat memory" | **Flyweight** | Share intrinsic state |
+| "undo/redo, queue or log requests" | **Command** | Request as an object |
+| "pass through a pipeline of checks" | **Chain of Responsibility** | Handlers linked in a chain |
+| "same algorithm skeleton, different steps" | **Template Method** | Final skeleton, abstract steps |
+| "traverse without exposing internals" | **Iterator** | Separate traversal object |
+| "many objects talk to each other chaotically" | **Mediator** | Central hub |
+| "save and restore state" | **Memento** | Opaque snapshot |
+| "new operations over a stable class hierarchy" | **Visitor** | Double dispatch |
+
+## Patterns in the LLD problems
+
+| LLD problem | Patterns that naturally appear |
+|---|---|
+| Parking lot | Strategy (pricing, spot selection), Factory (vehicles/spots), Singleton/DI (lot) |
+| Vending machine, ATM | State, Chain of Responsibility (cash dispensing) |
+| Elevator | State, Strategy (dispatch), Observer (floor buttons) |
+| Notification system | Observer, Strategy, Template Method, Decorator (retries) |
+| Logger | Chain of Responsibility, Singleton, Strategy (formatters), Observer (appenders) |
+| Text editor | Command, Memento |
+| Payment gateway | Adapter, Strategy, State, Factory |
+| File system | Composite |
+
+<Callout type="warn" title="Pattern-itis">
+Using patterns where nothing varies makes code harder to read. An interviewer is not impressed by six patterns in a tic-tac-toe game. They are impressed when you say *"pricing varies, so I'll use Strategy here, and nothing else needs an abstraction yet."*
+</Callout>
+
+<Deep title="Beyond GoF: patterns you'll use daily" level="Intermediate">
+
+- **Dependency Injection, Repository, Unit of Work, DTO, Service Layer** ([enterprise patterns](/m/patterns/di-repository-nullobject)).
+- **Null Object, Value Object, Specification** (domain modelling).
+- **Circuit Breaker, Retry, Bulkhead, Saga, Outbox, CQRS** (distributed systems, covered in HLD).
+- **MVC, Pipes and Filters, Event-Driven, Hexagonal** (architectural patterns).
+</Deep>
+
+<Takeaways>
+- Patterns = vocabulary for recurring problems.
+- Creational (create), structural (compose), behavioural (communicate).
+- Start from what varies; the pattern follows.
+- Use the cheat sheet until problem shapes become instinct.
+</Takeaways>

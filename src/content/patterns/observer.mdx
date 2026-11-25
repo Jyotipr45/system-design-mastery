@@ -1,0 +1,73 @@
+<Callout type="tldr">
+**Observer** lets objects **subscribe** to another object (the subject) and get **notified automatically** when something happens. The subject doesn't know what subscribers do; it just broadcasts. It decouples "something happened" from "everything that should react". It is the in-process version of pub-sub, event buses and Kafka.
+</Callout>
+
+<Callout type="analogy">
+Subscribing to a YouTube channel. The creator uploads once; every subscriber is notified. The creator doesn't call each fan, and doesn't care whether you watch on TV or phone. You can unsubscribe any time.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Listen for **"when X happens, also do A, B and C"** or **"notify"**. Ask: **"Should the code that causes the event know about every reaction?"** If adding a new reaction (analytics, email, audit) would mean editing the core flow, emit an event and let observers subscribe instead.
+</Callout>
+
+<JavaFile path="patterns/observer/Demo.java" />
+
+<Flow title="One event, many independent reactions" height={300}
+  nodes={[
+    { id: 's', label: 'OrderService', kind: 'service', x: 130, y: 150, sub: 'subject' },
+    { id: 'b', label: 'Event bus', kind: 'stream', x: 400, y: 150 },
+    { id: 'e', label: 'Email', kind: 'notify', x: 720, y: 50 },
+    { id: 'a', label: 'Analytics', kind: 'search', x: 720, y: 150 },
+    { id: 'l', label: 'Loyalty', kind: 'worker', x: 720, y: 250, sub: 'added later' },
+  ]}
+  edges={['s-b:OrderPlaced', 'b-e', 'b-a', 'b~l']}
+  scenarios={[{ name: 'Publish', steps: [
+    's>b: OrderService publishes OrderPlaced. It does not know who listens.',
+    'b>e: Email observer sends a confirmation.',
+    'b>a: Analytics records revenue.',
+    'b>l: Months later, a loyalty observer is added. OrderService is not touched.',
+  ] }]}
+/>
+
+## Push vs pull
+
+| | Push | Pull |
+|---|---|---|
+| What is sent | the data (`onPriceChange(symbol, price)`) | just a signal (`update(subject)`), observer asks for data |
+| Pro | observers get what they need immediately | subject API stays small |
+| Con | must guess what observers need | extra calls, possible inconsistent reads |
+
+## Production concerns
+
+<Callout type="warn" title="Things that bite in real systems">
+- **Memory leaks:** observers that never unsubscribe keep objects alive (the "lapsed listener" problem).
+- **One failing observer** should not stop the others: catch per observer (see demo).
+- **Slow observers** block the subject if notification is synchronous: hand off to an executor or a queue.
+- **Ordering:** don't rely on observer order unless documented.
+- **Concurrent modification:** subscribing during notification → use `CopyOnWriteArrayList`.
+- **Re-entrancy:** an observer that triggers the same event can cause infinite loops.
+</Callout>
+
+<Deep title="Observer → event bus → message broker" level="Intermediate">
+
+1. **Observer (in-process, synchronous):** subject holds a list of listeners.
+2. **Event bus (in-process, typed):** Spring's `ApplicationEventPublisher` + `@EventListener`, optionally `@Async` and `@TransactionalEventListener(phase = AFTER_COMMIT)` so emails are sent only if the DB commit succeeds.
+3. **Message broker (cross-service, durable):** Kafka/RabbitMQ. Survives crashes, scales consumers, but adds at-least-once delivery and ordering concerns. See [Kafka](/m/hld-concepts/message-queues-kafka).
+</Deep>
+
+## Interview questions
+
+<QA q="Observer vs Pub-Sub?">
+In classic Observer, observers register directly with the subject (they know each other's interface). In Pub-Sub, a broker/channel sits between publishers and subscribers, who know only topics. Pub-Sub is more decoupled and can be async and distributed.
+</QA>
+<QA q="Where is Observer in the JDK and Spring?">
+`PropertyChangeListener`, Swing listeners, `java.util.concurrent.Flow` (reactive streams), Spring application events, and every reactive library (RxJava, Reactor).
+</QA>
+
+<Takeaways>
+- Subjects broadcast, observers react, neither depends on the other's details.
+- Add reactions without touching the core flow.
+- Handle unsubscribe, failures, slowness and ordering deliberately.
+</Takeaways>

@@ -1,0 +1,94 @@
+<Callout type="tldr">
+**State** lets an object change its behaviour when its internal state changes, by delegating to a **state object**. Each state is a class that knows which actions are allowed and which state comes next. It replaces giant `switch (status)` blocks in every method. Classic LLD uses: vending machine, ATM, order lifecycle, elevator, traffic light, document workflow.
+</Callout>
+
+<Callout type="analogy">
+Your phone's power button: when the phone is locked, pressing it shows the lock screen; when unlocked, it locks the phone; when off, a long press turns it on. Same button, different behaviour, decided by the current state.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Listen for **status, stage, lifecycle, "can only X when Y"**. Then:
+1. **Draw the state diagram first**: list states and the events that move between them.
+2. Mark **illegal transitions** (cannot ship before paying).
+3. Each state becomes a class implementing all events; illegal ones throw.
+4. The context holds the current state and replaces it with whatever the event returns.
+</Callout>
+
+## Try the order lifecycle
+
+<StateMachine title="Order state machine (click events)" height={330}
+  states={[
+    { id: 'CREATED', x: 110, y: 160, initial: true },
+    { id: 'PAID', x: 360, y: 160 },
+    { id: 'SHIPPED', x: 600, y: 160 },
+    { id: 'DELIVERED', x: 820, y: 160, final: true, color: '#34d399' },
+    { id: 'CANCELLED', x: 360, y: 290, final: true, color: '#f87171' },
+  ]}
+  transitions={['CREATED>PAID: pay', 'CREATED>CANCELLED: cancel', 'PAID>SHIPPED: ship', 'PAID>CANCELLED: cancel (refund)', 'SHIPPED>DELIVERED: deliver']}
+/>
+
+<JavaFile path="patterns/state/Demo.java" />
+
+<Compare>
+<Side type="bad" title="Switch in every method">
+
+```java
+void ship() {
+  switch (status) {
+    case CREATED: throw ...;
+    case PAID: status = SHIPPED; break;
+    case SHIPPED: throw ...;
+    // repeated in pay(), cancel(), deliver()...
+  }
+}
+```
+Adding a state means editing every method.
+</Side>
+<Side type="good" title="One class per state">
+
+```java
+class Paid implements OrderState {
+  public OrderState ship(Order o) {
+    return new Shipped();
+  }
+}
+```
+Adding a state = one new class; transitions are local and readable.
+</Side>
+</Compare>
+
+## Design choices
+
+| Choice | Options |
+|---|---|
+| Who decides the next state? | The state returns it (demo), or the context sets it |
+| State objects | New per transition, or shared singletons if stateless (enum states work well) |
+| Illegal events | Throw (default methods in the interface), or ignore with a log |
+| Persistence | Store the state **name** in the DB; rebuild the object on load |
+
+<Callout type="tip" title="Enum-based state machine">
+For small machines, an `enum OrderStatus` with a method `next(Event)` or a transition table `Map<Status, Set<Status>>` is often enough and maps directly to a DB column. Use full State classes when each state has substantial behaviour (vending machine, ATM).
+</Callout>
+
+<Deep title="State machines in distributed systems" level="Advanced">
+
+Order, payment and booking lifecycles in microservices are state machines spread across services. Persist the state with a **version column** and transition with a conditional update (`UPDATE orders SET status='SHIPPED', version=v+1 WHERE id=? AND status='PAID' AND version=v`) so two concurrent events cannot both succeed. Spring Statemachine and workflow engines (Temporal, Camunda) formalise this. Every transition can emit an event (State + Observer).
+</Deep>
+
+## Interview questions
+
+<QA q="State vs Strategy?">
+Same structure, different intent. With Strategy the client chooses and the algorithms are independent. With State the object transitions itself and states know their successors; behaviour changes automatically as the lifecycle progresses.
+</QA>
+<QA q="Design a traffic light.">
+States RED, GREEN, YELLOW, each with a duration and `next()`. A timer event triggers transitions; pedestrian button may shorten GREEN. Enum-based state is ideal.
+</QA>
+
+<Takeaways>
+- Draw the state diagram first.
+- One class per state; states decide transitions.
+- Illegal transitions are explicit.
+- Persist state names with versioned conditional updates.
+</Takeaways>

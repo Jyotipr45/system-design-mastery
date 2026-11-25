@@ -1,0 +1,68 @@
+<Callout type="tldr">
+A **factory** moves the decision of *which concrete class to instantiate* out of client code. The **simple (static) factory** puts all `new` calls in one method. A **registry factory** maps keys to creators so new types can be added without editing it. The GoF **Factory Method** pattern lets **subclasses** decide which product to create while the base class contains the logic that uses it.
+</Callout>
+
+<Callout type="analogy">
+You order "a medium pizza" at the counter. You don't walk into the kitchen and assemble it yourself; the kitchen (factory) decides the dough, oven and toppings. If the restaurant changes suppliers, your order stays the same.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Search your code for `new ConcreteClass(...)` scattered across many places, especially inside `if/else` or `switch` on a type. Ask: **"If a new type arrives, how many files change?"** If the answer is more than one, centralise creation in a factory. If creation also needs configuration (pools, credentials), the factory hides that too.
+</Callout>
+
+<JavaFile path="patterns/factory/Demo.java" />
+
+<ClassDiagram title="Factory Method (GoF)"
+  classes={[
+    { name: 'NotificationService', kind: 'abstract', x: 20, y: 10, methods: ['# createNotification(): Notification', '+ notifyUser(msg): String (final)'] },
+    { name: 'EmailService', x: 0, y: 190, methods: ['# createNotification()'] },
+    { name: 'SmsService', x: 220, y: 190, methods: ['# createNotification()'] },
+    { name: 'Notification', kind: 'interface', x: 480, y: 20, methods: ['+ send(msg): String'] },
+    { name: 'EmailNotification', x: 440, y: 190 },
+    { name: 'SmsNotification', x: 650, y: 190 },
+  ]}
+  relations={[
+    { from: 'EmailService', to: 'NotificationService', type: 'inherits' },
+    { from: 'SmsService', to: 'NotificationService', type: 'inherits' },
+    { from: 'EmailNotification', to: 'Notification', type: 'implements' },
+    { from: 'SmsNotification', to: 'Notification', type: 'implements' },
+    { from: 'NotificationService', to: 'Notification', type: 'dependency', label: 'creates' },
+  ]}
+/>
+
+## Three flavours
+
+| Flavour | How | Adding a type | Use when |
+|---|---|---|---|
+| Simple / static factory | one method with a switch | edit the switch | types are few and stable; enum + exhaustive switch |
+| Registry factory | `Map<Key, Supplier>` | register a new entry | plugins, OCP, types added by modules |
+| Factory Method (GoF) | abstract creation method in base class | new subclass | the framework knows WHEN to create, subclasses know WHAT |
+
+<Callout type="tip" title="Static factory methods on the class itself">
+`List.of(...)`, `Optional.of(...)`, `Integer.valueOf(...)`, `LocalDate.of(...)` are static factory methods. Advantages over constructors: meaningful names (`Money.ofRupees(10)`), can return cached instances or subtypes, and can validate before creating. *Effective Java* item 1.
+</Callout>
+
+<Deep title="Factory in Spring" level="Practical">
+
+- Spring's `BeanFactory` / `ApplicationContext` is a giant factory.
+- `@Bean` methods in `@Configuration` classes are factory methods.
+- `FactoryBean<T>` lets you plug custom creation logic into the container.
+- Injecting `Map<String, PaymentProcessor>` gives you a ready-made registry keyed by bean name: `processors.get("upiProcessor")`.
+</Deep>
+
+## Interview questions
+
+<QA q="Factory Method vs Abstract Factory?">
+Factory Method creates **one product**, and the decision is made by subclassing (one method). Abstract Factory creates **a family of related products** through an object with several creation methods, ensuring they are compatible.
+</QA>
+<QA q="Factory vs Builder?">
+Factory decides **which** class to create (often in one call). Builder controls **how** a complex object is assembled step by step.
+</QA>
+
+<Takeaways>
+- Centralise `new` for types that vary.
+- Static factory for few, stable types; registry for extensible types.
+- Factory Method: base class uses the product, subclasses choose it.
+</Takeaways>

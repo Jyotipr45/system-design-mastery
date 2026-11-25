@@ -1,0 +1,62 @@
+<Callout type="tldr">
+**Prototype** creates new objects by **copying an existing, pre-configured object** instead of building from scratch. Useful when construction is expensive (loaded from DB, parsed from config) or when you want templates (an offer letter, a game unit, a default order). The crucial detail is **shallow vs deep copy**.
+</Callout>
+
+<Callout type="analogy">
+Making 50 offer letters: you don't type each from scratch. You copy a template and change the name and salary. But if the copy shares the same "office address" sticky note with the template, changing it on one letter changes all of them. That is a shallow copy bug.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Is it cheaper or clearer to copy a ready-made object than to construct a new one?"** Then for every field of the prototype ask: **"Is it immutable (safe to share) or mutable (must be copied)?"** Mutable fields (lists, maps, nested objects) need deep copies.
+</Callout>
+
+<JavaFile path="patterns/prototype/Demo.java" />
+
+<Flow title="Shallow vs deep copy" height={280}
+  nodes={[
+    { id: 'o', label: 'original', kind: 'storage', x: 120, y: 80 },
+    { id: 's', label: 'shallow copy', kind: 'storage', x: 120, y: 210 },
+    { id: 'addr', label: 'Address (Pune)', kind: 'db', x: 480, y: 140, sub: 'SHARED object' },
+    { id: 'd', label: 'deep copy', kind: 'storage', x: 780, y: 80 },
+    { id: 'addr2', label: 'Address copy', kind: 'db', x: 780, y: 210, sub: 'own object' },
+  ]}
+  edges={['o-addr', 's-addr', 'd-addr2']}
+  scenarios={[{ name: 'Copying', steps: [
+    'o>addr: The original document references an Address object.',
+    's>addr: A shallow copy copies the REFERENCE. Both documents point to one Address. Edit one, both change.',
+    'd>addr2: A deep copy creates a new Address too. Fully independent.',
+  ] }]}
+/>
+
+## Ways to copy in Java
+
+| Approach | Verdict |
+|---|---|
+| `Object.clone()` + `Cloneable` | Avoid: shallow by default, checked exception, bypasses constructors, broken design (*Effective Java* item 13) |
+| Copy constructor `new Address(other)` | Clear and explicit, recommended |
+| Static copy factory `Address.copyOf(other)` | Same, with a name |
+| `copy()` method on an interface (`Prototype<T>`) | Good for polymorphic copying when you hold the base type |
+| Serialization round trip | Deep but slow and fragile; tests only |
+| Immutable objects | No copying needed at all, the best "prototype" |
+
+<Deep title="Prototype registry" level="Intermediate">
+
+Store named, pre-configured prototypes (`"offer-letter"`, `"enemy-orc-level3"`) in a registry and hand out copies. This is how many game engines spawn units and how some document systems create from templates. Spring's **prototype scope** (`@Scope("prototype")`) is related in spirit: the container returns a new instance on every request instead of a singleton.
+</Deep>
+
+## Interview questions
+
+<QA q="Shallow vs deep copy?">
+Shallow copies field values, so nested objects are shared between original and copy. Deep copies recursively duplicate nested mutable objects so the two are independent.
+</QA>
+<QA q="Why is Cloneable considered broken?">
+It has no `clone` method itself (it is a marker), `Object.clone` is protected and shallow, it throws a checked exception, and it creates objects without calling constructors, so invariants can be bypassed.
+</QA>
+
+<Takeaways>
+- Copy a configured object instead of building from scratch.
+- Deep-copy every mutable field; share immutable ones.
+- Prefer copy constructors over `clone()`.
+</Takeaways>

@@ -1,0 +1,63 @@
+<Callout type="tldr">
+A **Proxy** is a stand-in object with the **same interface** as the real one that **controls access** to it. Types: **virtual** (create lazily), **protection** (check permissions), **caching**, **remote** (hide network calls, like gRPC stubs), and **smart/logging** proxies. Spring AOP, Hibernate lazy loading and RPC clients are all proxies.
+</Callout>
+
+<Callout type="analogy">
+A celebrity's manager. You don't talk to the star directly; the manager decides whether your request is worth passing on, can answer simple questions themselves, and schedules the star's time. To you, it feels like dealing with the star's office.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Should something happen BEFORE or AROUND every call to this object, without the caller knowing?"** Checking permissions, loading lazily, caching, timing, opening a transaction, making a network call. If yes, a proxy with the same interface keeps callers unchanged.
+</Callout>
+
+<JavaFile path="patterns/proxy/Demo.java" />
+
+## Types of proxy
+
+| Type | Purpose | Real example |
+|---|---|---|
+| Virtual | Defer expensive creation until needed | Hibernate lazy-loaded entities, image placeholders |
+| Protection | Access control | Spring Security method security |
+| Caching | Reuse results | `@Cacheable` |
+| Remote | Make a remote object look local | gRPC/Feign clients, Java RMI stubs |
+| Smart / logging | Count, time, log, lock | Spring AOP aspects, `@Transactional` |
+
+<Sequence title="How @Transactional works through a proxy"
+  participants={['Controller', 'Proxy (generated)', 'TxManager', 'OrderService (real)']}
+  messages={[
+    'Controller>Proxy (generated): placeOrder() | controller holds the proxy, not the real bean',
+    'Proxy (generated)>TxManager: begin transaction',
+    'Proxy (generated)>OrderService (real): placeOrder()',
+    'OrderService (real)-->Proxy (generated): returns (or throws)',
+    'Proxy (generated)>TxManager: commit (or rollback on exception)',
+    'Proxy (generated)-->Controller: result',
+  ]}
+/>
+
+<Callout type="warn" title="The self-invocation trap">
+Inside `OrderService`, calling `this.otherTransactionalMethod()` **bypasses the proxy**, so `@Transactional`, `@Cacheable` and `@Async` on that method do nothing. The call never goes through the stand-in. Fix: move the method to another bean, or inject the proxy of itself.
+</Callout>
+
+<Deep title="How Java creates proxies at runtime" level="Advanced">
+
+- **JDK dynamic proxies** (`java.lang.reflect.Proxy`): for interfaces. An `InvocationHandler` intercepts every method call (see the demo).
+- **CGLIB / ByteBuddy:** generate a subclass at runtime for classes without interfaces. Cannot proxy `final` classes or methods.
+- Spring Boot defaults to CGLIB proxies for `@Configuration` classes and beans.
+</Deep>
+
+## Interview questions
+
+<QA q="Proxy vs Decorator?">
+Same structure (same interface, wraps the real object). Intent differs: Proxy controls access and usually manages the real object's lifecycle; Decorator adds behaviour and is designed to be stacked by the client.
+</QA>
+<QA q="What is a remote proxy in microservices?">
+A client stub (Feign, gRPC generated client) that implements an interface locally, serialises the call, sends it over the network and deserialises the reply, so callers write `userClient.getUser(id)` as if local. It should also handle timeouts and errors explicitly, because the network is not reliable.
+</QA>
+
+<Takeaways>
+- Same interface, controls access to the real object.
+- Virtual, protection, caching, remote and smart proxies.
+- Spring AOP is proxies; beware self-invocation.
+</Takeaways>

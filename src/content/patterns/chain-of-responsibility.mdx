@@ -1,0 +1,64 @@
+<Callout type="tldr">
+**Chain of Responsibility** passes a request along a **chain of handlers**. Each handler either handles it, rejects it, or passes it to the next. The sender doesn't know which handler will act. Used for middleware/filter pipelines (auth, rate limit, validation), approval workflows, logging levels, and ATM cash dispensing.
+</Callout>
+
+<Callout type="analogy">
+Airport security: ID check, then bag scan, then body scan, then boarding gate. Each checkpoint can stop you or let you through to the next. Adding a new checkpoint doesn't change the others.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Listen for **"a series of checks", "escalation", "first one that can handle it", "pipeline", "middleware"**. Ask: **"Can I describe each step independently, and might steps be added, removed or reordered?"** If yes, each step is a handler and the order is configuration.
+</Callout>
+
+<JavaFile path="patterns/chain/Demo.java" />
+
+<Flow title="Request pipeline" height={260}
+  nodes={[
+    { id: 'r', label: 'Request', kind: 'client', x: 80, y: 130 },
+    { id: 'ip', label: 'IpBlock', kind: 'gateway', x: 270, y: 130 },
+    { id: 'auth', label: 'Auth', kind: 'lock', x: 450, y: 130 },
+    { id: 'rl', label: 'RateLimit', kind: 'timer', x: 630, y: 130 },
+    { id: 'v', label: 'Validation', kind: 'cpu', x: 810, y: 130 },
+  ]}
+  edges={['r-ip', 'ip-auth', 'auth-rl', 'rl-v']}
+  scenarios={[
+    { name: 'Allowed', steps: ['r>ip: Not a blocked IP: pass on.', 'ip>auth: Valid token: pass on.', 'auth>rl: Under the limit: pass on.', 'rl>v: Body is valid: the controller handles it.'] },
+    { name: 'Bad token', steps: ['r>ip: Passes the IP check.', 'ip>auth: Invalid token: the chain STOPS here with 401. Later handlers never run.'] },
+  ]}
+/>
+
+## Two flavours
+
+| | Pipeline / filter chain | Classic GoF |
+|---|---|---|
+| Behaviour | every handler runs unless one rejects | the **first** capable handler handles it, the rest are skipped |
+| Example | servlet filters, Spring Security, HTTP middleware | expense approvals, ATM note dispensing, support escalation |
+| Demo | `Handler` chain | `Approver` chain |
+
+<Callout type="interview">
+In the **ATM** LLD, cash dispensing is a chain: 2000 → 500 → 200 → 100 note dispensers. Each dispenses as many of its notes as possible and passes the remainder on. If the last handler cannot dispense the rest exactly, reject the withdrawal.
+</Callout>
+
+<Deep title="Real implementations" level="Intermediate">
+
+- **Servlet `FilterChain`** and **Spring Security's `SecurityFilterChain`** (~15 filters in a fixed order).
+- **Spring `HandlerInterceptor`**, Netty `ChannelPipeline`, Express/Koa middleware.
+- **Logging:** a logger passes records to parent loggers.
+- **Exception handling:** the JVM unwinds the call stack until a matching catch, a chain of responsibility in disguise.
+
+Watch out for: unhandled requests falling off the end (always define a default), long chains hurting latency, and hidden ordering dependencies between handlers.
+</Deep>
+
+## Interview questions
+
+<QA q="Chain of Responsibility vs Decorator?">
+Both link objects. Decorators all run and add behaviour around the call; a chain handler can stop the request, and in the GoF form only one handler handles it.
+</QA>
+
+<Takeaways>
+- Handlers in a chain: handle, reject, or pass on.
+- Sender is decoupled from the receiver.
+- Order is configuration; always handle the fall-off case.
+</Takeaways>

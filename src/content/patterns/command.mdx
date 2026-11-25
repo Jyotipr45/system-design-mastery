@@ -1,0 +1,76 @@
+<Callout type="tldr">
+**Command** turns a request into an **object** that contains everything needed to execute it (and often to **undo** it). Once requests are objects you can **queue** them, **log** them, **retry** them, **schedule** them, **batch** them into macros and implement **undo/redo**. The invoker runs commands without knowing what they do.
+</Callout>
+
+<Callout type="analogy">
+A waiter writes your order on a slip (the command) and puts it on the kitchen rail (the queue). The cook (receiver) executes it later. The slip can be reordered, cancelled, or kept for the bill (log). The waiter doesn't know how to cook.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Listen for **undo/redo, queue, schedule, retry, audit log, macro, transaction**. Ask: **"Do I need to do something with a request OTHER than execute it immediately?"** If yes, make it an object with `execute()` (and `undo()`).
+</Callout>
+
+<JavaFile path="patterns/command/Demo.java" />
+
+<ClassDiagram title="Command roles"
+  classes={[
+    { name: 'CommandManager', x: 10, y: 20, fields: ['- undo: Deque<Command>', '- redo: Deque<Command>'], methods: ['+ run(c)', '+ undo()', '+ redo()'] },
+    { name: 'Command', kind: 'interface', x: 330, y: 20, methods: ['+ execute()', '+ undo()'] },
+    { name: 'InsertCommand', x: 180, y: 200, fields: ['- pos, text'] },
+    { name: 'DeleteCommand', x: 420, y: 200, fields: ['- pos, len, removed'] },
+    { name: 'TextEditor', x: 300, y: 360, methods: ['+ insert(pos, s)', '+ delete(pos, len)'] },
+  ]}
+  relations={[
+    { from: 'CommandManager', to: 'Command', type: 'aggregation', label: 'invoker', toCard: '*' },
+    { from: 'InsertCommand', to: 'Command', type: 'implements' },
+    { from: 'DeleteCommand', to: 'Command', type: 'implements' },
+    { from: 'InsertCommand', to: 'TextEditor', type: 'association', label: 'receiver' },
+    { from: 'DeleteCommand', to: 'TextEditor', type: 'association' },
+  ]}
+/>
+
+<Sequence title="Undo and redo with two stacks"
+  participants={['User', 'CommandManager', 'InsertCommand', 'TextEditor']}
+  messages={[
+    'User>CommandManager: run(insert "Hello")',
+    'CommandManager>InsertCommand: execute()',
+    'InsertCommand>TextEditor: insert(0, "Hello")',
+    'note CommandManager: push to undo stack, clear redo stack',
+    'User>CommandManager: undo()',
+    'CommandManager>InsertCommand: undo() | pop from undo, push to redo',
+    'InsertCommand>TextEditor: delete(0, 5)',
+    'User>CommandManager: redo()',
+    'CommandManager>InsertCommand: execute() again | pop from redo, push to undo',
+  ]}
+/>
+
+## Uses beyond undo
+
+- **Job queues:** `Runnable`/`Callable` submitted to an `ExecutorService` are commands.
+- **Task scheduler LLD:** each job is a command with a schedule.
+- **Transactions / sagas:** each step has `execute()` and `compensate()`.
+- **Remote controls / smart home:** buttons bound to command objects, reconfigurable.
+- **Event sourcing / CQRS:** commands like `PlaceOrder` are validated then produce events.
+- **Audit logs and replay:** serialise commands to replay them later.
+
+<Deep title="Two ways to undo" level="Advanced">
+
+1. **Inverse operation** (demo): each command knows how to reverse itself. Memory-cheap, but every command needs a correct inverse.
+2. **Snapshot** ([Memento](/m/patterns/memento)): save state before executing and restore it. Simple and always correct, but costs memory for big states.
+
+Real editors combine them and also merge small commands (typing letters) into one undo step.
+</Deep>
+
+## Interview questions
+
+<QA q="Design undo/redo for a text editor.">
+Command objects with execute/undo, an undo stack and a redo stack. New commands clear redo. Group keystrokes into one command. For complex state, use Memento snapshots. Bound the history size.
+</QA>
+
+<Takeaways>
+- A request becomes an object with execute (and undo).
+- Enables queues, logs, retries, macros and undo/redo.
+- Invoker knows nothing about the receiver.
+</Takeaways>

@@ -1,0 +1,68 @@
+<Callout type="tldr">
+**Builder** constructs a complex object **step by step** with readable, named methods, then validates everything in one `build()` call and returns an (ideally immutable) object. It replaces **telescoping constructors** like `new Pizza(true, false, null, 3, "thin")` that nobody can read.
+</Callout>
+
+<Callout type="analogy">
+Ordering at Subway: bread, then cheese, then veggies, then sauce. Each step is named and optional, the order is clear, and at the end ("build") you get the sandwich. Nobody shouts "TRUE FALSE NULL THREE THIN" at the counter.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Use a builder when an object has **more than about 4 parameters**, **many optional ones**, or **cross-field rules** (GET requests cannot have a body; end date after start date). Ask: **"Could a reader understand this constructor call without the IDE's hints?"** If not, use a builder.
+</Callout>
+
+<JavaFile path="patterns/builder/Demo.java" />
+
+<Compare>
+<Side type="bad" title="Telescoping constructor">
+
+```java
+new HttpRequest("POST", url, headers, body, null, 3, true);
+// what is null? what is 3? what is true?
+```
+</Side>
+<Side type="good" title="Builder">
+
+```java
+HttpRequest.builder("POST", url)
+    .header("Idempotency-Key", "ord-123")
+    .body(json).retries(3).build();
+```
+</Side>
+</Compare>
+
+## Recipe for writing a builder
+
+<Steps>
+<Step title="Required fields go into the builder's constructor (or factory method)">So it is impossible to forget them: `builder("POST", url)`.</Step>
+<Step title="Optional fields get fluent setter methods that return this">With sensible defaults (timeout 5s, retries 0).</Step>
+<Step title="The product's constructor is private and takes the builder">Only the builder can create it.</Step>
+<Step title="build() validates cross-field rules and creates an immutable object">Copy collections defensively.</Step>
+</Steps>
+
+<Callout type="tip" title="Lombok @Builder">
+In Spring projects `@Builder` (often with `@Value` for immutability) generates all of this. Know how to write it by hand for interviews, and mention Lombok for production. Add validation in a custom `build()` or in the constructor Lombok calls.
+</Callout>
+
+<Deep title="Director and step builders" level="Advanced">
+
+- **Director:** a class that knows common recipes (`PizzaDirector.margherita()`), keeping construction sequences in one place.
+- **Step builder:** each step returns a different interface so the compiler forces the order: `builder().from(a).to(b).amount(x).build()`, with `build()` only reachable after all required steps. Great for APIs where order matters.
+- **Builders in the JDK:** `StringBuilder`, `HttpClient.newBuilder()`, `HttpRequest.newBuilder()`, `Stream.builder()`, `Locale.Builder`.
+</Deep>
+
+## Interview questions
+
+<QA q="Builder vs setters on a normal object?">
+Setters allow a half-built, mutable object to exist and to be used before it is valid. A builder produces a complete, validated, often immutable object in one step.
+</QA>
+<QA q="Is Builder thread-safe?">
+The builder itself usually is not (it is a short-lived, single-thread object). The **product** is thread-safe if it is immutable.
+</QA>
+
+<Takeaways>
+- Use for many or optional parameters and cross-field rules.
+- Required in the builder's constructor, optional via fluent methods.
+- Validate in `build()`, return an immutable object.
+</Takeaways>

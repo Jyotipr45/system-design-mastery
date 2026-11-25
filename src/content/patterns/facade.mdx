@@ -1,0 +1,63 @@
+<Callout type="tldr">
+**Facade** provides **one simple interface over a complex subsystem**. Instead of clients calling inventory, payment, shipping, loyalty and notifications in the right order with the right compensation, they call `orderFacade.placeOrder(...)`. The subsystem classes still exist for advanced use; the facade just covers the common path.
+</Callout>
+
+<Callout type="analogy">
+A hotel concierge. You say "I'd like dinner at 8 and a taxi after". The concierge calls the restaurant, the taxi company and the front desk. You don't need their numbers or their procedures.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Do clients repeat the same multi-step sequence of calls to several classes?"** That sequence (and its error handling) belongs in one place. Also ask: **"Do I want to protect clients from changes inside the subsystem?"** A facade is a stable front door.
+</Callout>
+
+<JavaFile path="patterns/facade/Demo.java" />
+
+<Flow title="One call, many subsystems" height={320}
+  nodes={[
+    { id: 'c', label: 'Client', kind: 'client', x: 90, y: 160 },
+    { id: 'f', label: 'OrderFacade', kind: 'gateway', x: 330, y: 160 },
+    { id: 'i', label: 'Inventory', kind: 'db', x: 650, y: 40 },
+    { id: 'p', label: 'Payment', kind: 'service', x: 650, y: 110 },
+    { id: 's', label: 'Shipping', kind: 'service', x: 650, y: 180 },
+    { id: 'l', label: 'Loyalty', kind: 'service', x: 650, y: 250 },
+    { id: 'n', label: 'Notifications', kind: 'notify', x: 870, y: 160 },
+  ]}
+  edges={['c-f:placeOrder()', 'f-i', 'f-p', 'f-s', 'f-l', 'f-n']}
+  scenarios={[{ name: 'placeOrder', steps: [
+    'c>f: The client makes ONE call.',
+    'f>i: Reserve stock first.',
+    'f>p: Charge the customer. If this fails, the facade releases the stock (compensation).',
+    'f>s: Schedule shipping.',
+    'f>l: Add loyalty points.',
+    'f>n: Send the confirmation email. The client never saw any of this.',
+  ] }]}
+/>
+
+<Callout type="warn" title="Don't let the facade become a god class">
+A facade should **coordinate**, not contain business rules. If it starts computing taxes and validating addresses itself, push that logic back into the subsystem classes. Several small facades per use case are better than one huge one.
+</Callout>
+
+<Deep title="Facade at the architecture level" level="Intermediate">
+
+- An **API Gateway** or **Backend-for-Frontend (BFF)** is a facade over microservices: one mobile call fans out to 5 services and aggregates the result.
+- A **service layer** in a Spring app is a facade over repositories and clients.
+- `JdbcTemplate` is a facade over raw JDBC's connection/statement/result-set dance.
+- SLF4J is a facade over logging implementations (Logback, Log4j2).
+</Deep>
+
+## Interview questions
+
+<QA q="Facade vs Adapter?">
+Adapter makes an existing interface fit an expected one (often one-to-one). Facade defines a new simplified interface for many classes. Adapter is about compatibility, Facade about simplicity.
+</QA>
+<QA q="Facade vs Mediator?">
+Facade is one-directional: clients call it, subsystems don't know it exists. Mediator is two-directional: colleagues communicate through it and it coordinates them.
+</QA>
+
+<Takeaways>
+- One simple entry point for a common multi-step use case.
+- Coordinates, does not own business rules.
+- API gateways and service layers are facades.
+</Takeaways>

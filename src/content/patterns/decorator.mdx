@@ -1,0 +1,77 @@
+<Callout type="tldr">
+**Decorator** adds behaviour to an object by **wrapping** it in another object that has the **same interface**. Wrappers can be stacked in any order and any number, so you avoid a subclass for every combination. Used everywhere for cross-cutting concerns: caching, logging, retries, metrics, compression, encryption.
+</Callout>
+
+<Callout type="analogy">
+A gift: the box is wrapped in paper, then a ribbon, then a card. Each layer adds something, but it is still "a gift" you can hand over. Want two ribbons? Add another layer. No need for a "BoxWithPaperAndTwoRibbons" class.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Am I adding optional, combinable features to something that already works?"** (toppings on coffee, retries on an HTTP client, caching on a repository). If combinations would explode as subclasses, or you want to add/remove behaviour at runtime, decorate. The test: the decorator must be usable anywhere the original is (same interface).
+</Callout>
+
+<JavaFile path="patterns/decorator/Demo.java" />
+
+<Flow title="A call passing through stacked decorators" height={260}
+  nodes={[
+    { id: 'c', label: 'Client', kind: 'client', x: 90, y: 130 },
+    { id: 'log', label: 'Logging', kind: 'log', x: 330, y: 130, sub: 'decorator' },
+    { id: 'cache', label: 'Caching', kind: 'cache', x: 570, y: 130, sub: 'decorator' },
+    { id: 'db', label: 'DbPriceService', kind: 'db', x: 830, y: 130, sub: 'real object' },
+  ]}
+  edges={['c-log:priceOf()', 'log-cache:priceOf()', 'cache-db:priceOf()']}
+  scenarios={[
+    { name: 'Cache miss', steps: ['c>log: Client calls priceOf("BOOK"). It only sees a PriceService.', 'log>cache: Logging starts a timer and delegates.', 'cache>db: Cache miss: delegate to the real DB service.', 'db>cache>log>c: The result flows back out, cached on the way, logged at the end.'] },
+    { name: 'Cache hit', steps: ['c>log: Second call for "BOOK".', 'log>cache: Logging delegates.', 'cache>log>c: Cache hit: the real service is never called.'] },
+  ]}
+/>
+
+<ClassDiagram title="Decorator structure"
+  classes={[
+    { name: 'Beverage', kind: 'interface', x: 250, y: 10, methods: ['+ description()', '+ cost()'] },
+    { name: 'Espresso', x: 20, y: 180, w: 150 },
+    { name: 'AddOn', kind: 'abstract', x: 330, y: 170, fields: ['# inner: Beverage'] },
+    { name: 'Milk', x: 230, y: 330, w: 110 },
+    { name: 'Caramel', x: 360, y: 330, w: 110 },
+    { name: 'ExtraShot', x: 490, y: 330, w: 120 },
+  ]}
+  relations={[
+    { from: 'Espresso', to: 'Beverage', type: 'implements' },
+    { from: 'AddOn', to: 'Beverage', type: 'implements', label: 'IS-A and wraps one (HAS-A)' },
+    { from: 'Milk', to: 'AddOn', type: 'inherits' },
+    { from: 'Caramel', to: 'AddOn', type: 'inherits' },
+    { from: 'ExtraShot', to: 'AddOn', type: 'inherits' },
+  ]}
+/>
+
+<Callout type="warn" title="Order matters">
+`Logging(Caching(db))` logs every call including cache hits. `Caching(Logging(db))` only logs cache misses. `Retry(CircuitBreaker(client))` behaves very differently from `CircuitBreaker(Retry(client))`. Decide the order deliberately and document it.
+</Callout>
+
+<Deep title="Decorators in the real world" level="Intermediate">
+
+- **Java I/O:** `new BufferedReader(new InputStreamReader(new GZIPInputStream(new FileInputStream(f))))`, the textbook decorator chain.
+- `Collections.unmodifiableList`, `synchronizedList`, `checkedList`.
+- **Spring:** `@Transactional`, `@Cacheable`, `@Retryable` are implemented with proxies that behave like decorators.
+- **Resilience4j:** `Decorators.ofSupplier(call).withCircuitBreaker(cb).withRetry(retry).withBulkhead(bh)`.
+- **HTTP middleware / servlet filters** are decorator-like chains (see also Chain of Responsibility).
+</Deep>
+
+<Deep title="Decorator vs inheritance vs Proxy" level="Intermediate">
+
+Inheritance adds behaviour at compile time to a whole class; decorators add it at runtime to individual objects and combine freely. A Proxy has the same structure as a Decorator but a different intent: controlling access to the real object (lazy loading, permissions), usually with exactly one proxy, whereas decorators are designed to be stacked.
+</Deep>
+
+## Interview questions
+
+<QA q="How would you add retries and caching to an HTTP client without changing it?">
+Define a `Client` interface, then write `RetryingClient implements Client` and `CachingClient implements Client`, each wrapping another `Client`. Compose them at wiring time: `new CachingClient(new RetryingClient(new HttpClientImpl()))`.
+</QA>
+
+<Takeaways>
+- Same interface, wraps an instance, adds behaviour.
+- Stack in any order and number; order matters.
+- Ideal for cross-cutting concerns.
+</Takeaways>

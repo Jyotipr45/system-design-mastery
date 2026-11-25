@@ -1,0 +1,57 @@
+<Callout type="tldr">
+**Composite** lets you treat **individual objects and groups of objects the same way** by giving both the same interface. A folder and a file both have `size()`; a folder's size is the sum of its children, which may themselves be folders. Use it for any **tree**: file systems, org charts, menus, UI components, nested product bundles.
+</Callout>
+
+<Callout type="analogy">
+An army: a general gives the order "advance" to divisions, divisions pass it to battalions, down to individual soldiers. The general doesn't care whether the unit below is one soldier or ten thousand; everyone understands "advance".
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Is this a part-whole hierarchy where clients should not care whether they hold one item or a group?"** If your code is full of `if (node instanceof Folder) ... else ...`, a common interface with recursion removes those checks.
+</Callout>
+
+<JavaFile path="patterns/composite/Demo.java" />
+
+<ClassDiagram title="Composite structure"
+  classes={[
+    { name: 'FileSystemNode', kind: 'interface', x: 220, y: 10, methods: ['+ name()', '+ size(): long', '+ print(indent)'] },
+    { name: 'FileNode', kind: 'record', x: 40, y: 190, fields: ['name', 'size'] },
+    { name: 'Folder', x: 400, y: 180, fields: ['- children: List<FileSystemNode>'], methods: ['+ add(node)', '+ size(): sum of children'] },
+  ]}
+  relations={[
+    { from: 'FileNode', to: 'FileSystemNode', type: 'implements', label: 'leaf' },
+    { from: 'Folder', to: 'FileSystemNode', type: 'implements', label: 'composite' },
+    { from: 'Folder', to: 'FileSystemNode', type: 'aggregation', label: 'children', toCard: '*' },
+  ]}
+/>
+
+## Where it shows up
+
+- **File systems** (the classic LLD question "design a file system / `ls -R` / `du`").
+- **Org charts:** total salary of a department = sum of employees and sub-departments.
+- **Menus / product bundles:** nested combos with their own discounts (see demo).
+- **UI trees:** React components, Swing containers.
+- **Expressions:** `Add(Num(2), Mul(Num(3), Num(4)))`, each node has `evaluate()`.
+- **Permissions:** a role contains permissions and other roles.
+
+<Deep title="Design decisions" level="Intermediate">
+
+- **Where do child-management methods live?** In the component interface (transparent: clients treat all nodes the same but leaves must reject `add`) or only in the composite (safe: type-safe, but clients must know the type to add). The demo uses the safe version.
+- **Cycles:** prevent a folder from containing itself (check ancestors on `add`).
+- **Performance:** cache aggregated values (size) and invalidate on change if trees are big.
+- **Traversal:** combine with [Iterator](/m/patterns/iterator) or [Visitor](/m/patterns/visitor) for operations over the tree.
+</Deep>
+
+## Interview questions
+
+<QA q="Design a file system with ls, mkdir, and du.">
+Composite: `Node` (name, parent) with `File` and `Directory` (map of children by name). `du` = recursive `size()`. `ls` lists children. Path resolution walks from root splitting on "/". Mention permissions and cycles as extensions.
+</QA>
+
+<Takeaways>
+- One interface for leaves and groups.
+- Recursion replaces type checks.
+- Any part-whole tree is a candidate.
+</Takeaways>

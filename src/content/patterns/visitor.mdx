@@ -1,0 +1,59 @@
+<Callout type="tldr">
+**Visitor** lets you add **new operations** to a **stable class hierarchy** without modifying those classes. Each element has `accept(visitor)`, which calls back `visitor.visit(this)`; Java picks the right overload by the element's type (**double dispatch**). Each new operation (tax, shipping, export) is a new visitor class. The trade-off: adding a new **element type** forces changes to every visitor.
+</Callout>
+
+<Callout type="analogy">
+An insurance agent visiting different buildings: a house, a factory, a bank. The buildings stay the same, but the agent applies a different policy calculation to each. Next month a fire inspector visits the same buildings with a different checklist. Buildings never change; visitors bring new operations.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"What changes more often: the TYPES in my hierarchy, or the OPERATIONS on them?"**
+- Types grow often (new vehicle every month) → normal polymorphic methods.
+- Types are fixed but operations keep growing (compilers: fixed AST node types, many passes) → Visitor (or a sealed hierarchy with exhaustive switch).
+</Callout>
+
+<JavaFile path="patterns/visitor/Demo.java" />
+
+<Sequence title="Double dispatch"
+  participants={['Client', 'Electronics', 'TaxVisitor']}
+  messages={[
+    'Client>Electronics: item.accept(taxVisitor) | 1st dispatch: on the ITEM type',
+    'Electronics>TaxVisitor: v.visit(this) | this is statically Electronics',
+    'note TaxVisitor: 2nd dispatch: picks visit(Electronics) on the VISITOR type',
+    'TaxVisitor-->Electronics: 18% tax',
+    'Electronics-->Client: tax amount',
+  ]}
+/>
+
+## The expression problem
+
+| Adding... | Polymorphic methods | Visitor |
+|---|---|---|
+| a new **type** (e.g. `Furniture`) | easy: one class | hard: edit every visitor |
+| a new **operation** (e.g. insurance fee) | hard: edit every class | easy: one visitor |
+
+Pick the design that makes the **frequent** change easy.
+
+<Callout type="tip" title="Modern Java alternative">
+With a `sealed interface CartItem permits Book, Electronics, Grocery` and Java 21 pattern matching, `switch (item) { case Book b -> ...; case Electronics e -> ...; }` is exhaustive and checked by the compiler. It solves the same problem with less ceremony. Know both.
+</Callout>
+
+<Deep title="Where Visitor is used" level="Advanced">
+
+Compilers and static analysers (javac's `TreeVisitor`, ASM's `ClassVisitor`), `java.nio.file.FileVisitor` (walk file trees), document export (one visitor for PDF, one for HTML), and rule engines that evaluate a fixed set of node types.
+</Deep>
+
+## Interview questions
+
+<QA q="What is double dispatch?">
+Selecting the method to run based on the runtime types of two objects. Java only dispatches on the receiver; Visitor achieves the second dispatch by having the element call `visitor.visit(this)`.
+</QA>
+
+<Takeaways>
+- New operations without touching element classes.
+- Double dispatch via `accept` + `visit(this)`.
+- Good when types are stable and operations grow.
+- Sealed types + pattern matching are the modern alternative.
+</Takeaways>

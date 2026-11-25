@@ -1,0 +1,64 @@
+<Callout type="tldr">
+**Template Method** defines the **skeleton of an algorithm** in a base class method (made `final`) and lets subclasses fill in specific **steps** (abstract methods) or optional **hooks** (empty default methods). The order of steps can never be broken; only the details vary. Great for importers, report generators, payment flows and test fixtures.
+</Callout>
+
+<Callout type="analogy">
+Every tea and coffee is made the same way: boil water, brew, pour, add condiments. Only "brew" (steep tea vs drip coffee) and "condiments" (lemon vs milk) differ. The recipe card is the template; each drink fills its blanks.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Look for **several classes with the same steps in the same order**, differing only in a few steps. Ask: **"Which steps are fixed and which vary?"** Fixed ones go into the base class, varying ones become abstract methods, and "maybe" steps become hooks with empty defaults.
+</Callout>
+
+<JavaFile path="patterns/template/Demo.java" />
+
+<ClassDiagram title="Template Method"
+  classes={[
+    { name: 'DataImporter', kind: 'abstract', x: 200, y: 10, methods: ['+ importFile(raw) (final)', '# parse(raw) (abstract)', '# validate(row) (default)', '- save(row)', '# afterImport(n) (hook)'] },
+    { name: 'CsvImporter', x: 60, y: 230, methods: ['# parse(raw)'] },
+    { name: 'PipeImporter', x: 360, y: 230, methods: ['# parse(raw)', '# validate(row)', '# afterImport(n)'] },
+  ]}
+  relations={[
+    { from: 'CsvImporter', to: 'DataImporter', type: 'inherits' },
+    { from: 'PipeImporter', to: 'DataImporter', type: 'inherits' },
+  ]}
+/>
+
+## The Hollywood principle
+
+*"Don't call us, we'll call you."* The base class controls the flow and calls the subclass's methods; the subclass never calls the base algorithm's steps itself. That inversion is what makes frameworks frameworks.
+
+## Template Method vs Strategy
+
+| | Template Method | Strategy |
+|---|---|---|
+| Mechanism | inheritance | composition |
+| Varies | individual steps | the whole algorithm |
+| Changeable at runtime | no | yes |
+| Classes for 3 parsers × 2 validators | up to 6 subclasses | 3 + 2 strategies |
+
+<Callout type="tip">
+If you need to vary several steps independently, Template Method causes class explosion; switch to Strategies for each step. Template Method shines when there is one main variation point and the skeleton is stable.
+</Callout>
+
+<Deep title="Template Method in Java and Spring" level="Intermediate">
+
+- `AbstractList` (implement `get` and `size`, inherit the rest), `InputStream.read(byte[])` built on `read()`.
+- `HttpServlet.service()` dispatching to `doGet` / `doPost`.
+- Spring's `JdbcTemplate`, `RestTemplate`, `TransactionTemplate`: technically **callback-based** templates (the variable step is passed as a lambda rather than overridden), which is Template Method + Strategy and avoids inheritance.
+- JUnit's `@BeforeEach`/`@AfterEach` around each test is a template.
+</Deep>
+
+## Interview questions
+
+<QA q="Why make the template method final?">
+So subclasses cannot change the order of steps or skip mandatory ones (like validation or auditing). They can only customise the designated steps and hooks.
+</QA>
+
+<Takeaways>
+- Fixed skeleton, variable steps, optional hooks.
+- Base class calls subclasses (Hollywood principle).
+- Prefer Strategy when many steps vary independently.
+</Takeaways>

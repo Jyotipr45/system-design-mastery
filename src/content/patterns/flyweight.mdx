@@ -1,0 +1,54 @@
+<Callout type="tldr">
+**Flyweight** saves memory when you have **huge numbers of similar objects** by splitting state into **intrinsic** (shared, immutable: a tree's species, texture, colour) and **extrinsic** (unique per object: its x, y position). Intrinsic state is stored once in a cached flyweight and shared by millions of lightweight context objects.
+</Callout>
+
+<Callout type="analogy">
+A printed book doesn't store a new font drawing for every letter "e" on every page. It stores the glyph "e" once and records only where each "e" appears. The glyph is the flyweight; the position is extrinsic state.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Do I have thousands or millions of objects, and do most of their fields repeat?"** Then split fields into **what is the same across many objects** (share it) and **what is unique to each** (keep it small, or pass it in as method arguments). Flyweights must be **immutable**, because they are shared.
+</Callout>
+
+<JavaFile path="patterns/flyweight/Demo.java" />
+
+## Memory maths
+
+Suppose each tree type carries 2 MB of texture data and you draw 1,000,000 trees of 3 species:
+
+| | Without flyweight | With flyweight |
+|---|---|---|
+| Texture copies | 1,000,000 | 3 |
+| Texture memory | ~2 TB (impossible) | ~6 MB |
+| Per tree | type data + position | position + one reference (~24 bytes) |
+
+## Flyweights you already use
+
+- `Integer.valueOf(-128..127)`, `Boolean.TRUE`, `Character` cache.
+- **String interning** and the string pool.
+- Enum constants.
+- Game engines (particles, tiles), text editors (glyphs), map renderers (icons).
+- In LLD: in a chess game, a `Piece` type object (moves logic) can be shared, with board position extrinsic; in a cinema, `SeatType` with its price band shared by thousands of seats.
+
+<Callout type="warn">
+Flyweight adds complexity (factories, split state, passing context). Use it only when **profiling shows memory pressure** from many similar objects. Modern JVMs handle millions of small objects comfortably.
+</Callout>
+
+<Deep title="Flyweight and caching are cousins" level="Intermediate">
+
+The flyweight factory is essentially a cache of immutable objects keyed by their intrinsic state. If the set of possible keys is unbounded, you need eviction (weak references or an LRU), otherwise the "memory saver" becomes a memory leak.
+</Deep>
+
+## Interview questions
+
+<QA q="Intrinsic vs extrinsic state?">
+Intrinsic: independent of context, shared, stored in the flyweight (species, texture). Extrinsic: depends on context, unique per use, stored outside or passed in (coordinates).
+</QA>
+
+<Takeaways>
+- Share immutable intrinsic state across many objects.
+- Keep extrinsic state small and per object.
+- Use only when memory is a measured problem.
+</Takeaways>

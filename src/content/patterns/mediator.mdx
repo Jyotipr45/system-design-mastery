@@ -1,0 +1,64 @@
+<Callout type="tldr">
+**Mediator** reduces chaotic many-to-many communication between objects by making them talk **only through a central mediator**. Instead of N objects each knowing N-1 others (N² links), each knows just the mediator (N links). Examples: air traffic control, chat rooms, UI forms where fields affect each other, auction houses.
+</Callout>
+
+<Callout type="analogy">
+Pilots don't radio every other plane to negotiate who lands first. They all talk to the control tower, which coordinates. Remove the tower and you need every plane to talk to every other plane.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Draw the "who calls whom" graph. If it looks like a dense web, and coordination rules are spread across many classes, ask: **"Could one object own these interaction rules?"** Move the rules into a mediator so colleagues stay simple and reusable.
+</Callout>
+
+<JavaFile path="patterns/mediator/Demo.java" />
+
+<Flow title="Mesh vs hub" height={300}
+  nodes={[
+    { id: 'a', label: 'AI-101', kind: 'external', x: 150, y: 60 },
+    { id: 'b', label: '6E-202', kind: 'external', x: 150, y: 240 },
+    { id: 'c', label: 'UK-303', kind: 'external', x: 850, y: 60 },
+    { id: 'd', label: 'SG-404', kind: 'external', x: 850, y: 240 },
+    { id: 't', label: 'Tower', kind: 'gateway', x: 500, y: 150, sub: 'mediator' },
+  ]}
+  edges={['a-t', 'b-t', 'c-t', 'd-t']}
+  scenarios={[{ name: 'Landing request', steps: [
+    'a>t: AI-101 asks the tower to land.',
+    't>b: The tower tells the others the runway is busy...',
+    't>c: ...without AI-101 knowing who else is in the sky.',
+    't>d: 4 planes need 4 links to the tower instead of 6 links to each other (and 45 for 10 planes).',
+  ] }]}
+/>
+
+## Mediator in LLD problems
+
+- **Chat room / group chat:** users send to the room; the room routes to members.
+- **Auction system:** bidders send bids to the auction, which validates and notifies others.
+- **Elevator system:** the controller (dispatcher) mediates between floor buttons and elevator cars.
+- **Smart home:** a hub coordinates devices (motion sensor → lights + thermostat).
+
+<Callout type="warn">
+The mediator can become a **god object** holding all logic. Keep colleagues responsible for their own behaviour and let the mediator only coordinate. Split it if it grows (one mediator per use case).
+</Callout>
+
+<Deep title="Mediator vs Observer vs Facade" level="Intermediate">
+
+- **Observer:** one-to-many broadcast; subject doesn't coordinate anything.
+- **Mediator:** many-to-many coordination with rules ("only one plane on the runway"). Often implemented with observer-style notifications.
+- **Facade:** clients call it, subsystems don't call back. Mediator is bidirectional.
+
+At the architecture level, an **orchestrator** in a saga is a mediator between services, while **choreography** (services reacting to each other's events) is the mesh alternative.
+</Deep>
+
+## Interview questions
+
+<QA q="Design a group chat.">
+`ChatRoom` (mediator) with members; `User.send(msg)` calls `room.broadcast(from, msg)`; the room fans out to other members, applies mute/block rules and persistence. Users never reference each other.
+</QA>
+
+<Takeaways>
+- Many-to-many → many-to-one via a hub.
+- Interaction rules live in one place.
+- Keep the mediator thin to avoid a god object.
+</Takeaways>

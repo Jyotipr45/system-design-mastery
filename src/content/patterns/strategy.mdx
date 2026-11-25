@@ -1,0 +1,95 @@
+<Callout type="tldr">
+**Strategy** defines a family of interchangeable algorithms behind one interface and lets the client pick or swap them at runtime. Pricing rules, discount policies, routing, sorting, matching, dispatch algorithms: anything described as "different ways to do X". It is the single most used pattern in LLD interviews.
+</Callout>
+
+<Callout type="analogy">
+Google Maps asks "car, bike, walk or transit?". The destination is the same; the route-finding algorithm changes. The app (context) holds whichever strategy you picked and asks it for a route.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Listen for: **"calculate differently", "may change in the future", "based on type/day/user tier", "configurable rule"**. Then:
+1. Name the decision as a verb: *calculate fee*, *choose spot*, *pick driver*.
+2. Make it an interface with one method.
+3. Each rule becomes a class (or lambda).
+4. The context receives a strategy via the constructor or a setter, or looks it up from a map.
+</Callout>
+
+<JavaFile path="patterns/strategy/Demo.java" />
+
+<ClassDiagram title="Strategy structure"
+  classes={[
+    { name: 'ParkingFeeCalculator', x: 20, y: 30, fields: ['- strategy: PricingStrategy'], methods: ['+ calculate(in, out)', '+ setStrategy(s)'] },
+    { name: 'PricingStrategy', kind: 'interface', x: 380, y: 40, methods: ['+ fee(Duration): long'] },
+    { name: 'HourlyPricing', x: 210, y: 210, w: 150 },
+    { name: 'FlatPricing', x: 380, y: 210, w: 140 },
+    { name: 'TieredPricing', x: 540, y: 210, w: 150 },
+  ]}
+  relations={[
+    { from: 'ParkingFeeCalculator', to: 'PricingStrategy', type: 'aggregation' },
+    { from: 'HourlyPricing', to: 'PricingStrategy', type: 'implements' },
+    { from: 'FlatPricing', to: 'PricingStrategy', type: 'implements' },
+    { from: 'TieredPricing', to: 'PricingStrategy', type: 'implements' },
+  ]}
+/>
+
+<Flow title="Swapping strategies at runtime" height={260}
+  nodes={[
+    { id: 'ctx', label: 'FeeCalculator', kind: 'service', x: 150, y: 130 },
+    { id: 'h', label: 'Hourly', kind: 'cpu', x: 600, y: 40, sub: '4h10m -> 200' },
+    { id: 'f', label: 'Flat', kind: 'cpu', x: 600, y: 130, sub: '-> 150' },
+    { id: 't', label: 'Tiered', kind: 'cpu', x: 600, y: 220, sub: '-> 190' },
+  ]}
+  edges={['ctx-h', 'ctx-f', 'ctx-t']}
+  scenarios={[{ name: 'Same input, 3 strategies', steps: [
+    'ctx>h: Weekday default: hourly at 40 per started hour.',
+    'ctx>f: Admin switches to a weekend flat fee. Only setStrategy() changes.',
+    'ctx>t: A promotion introduces tiered pricing: a new class, zero edits to the calculator.',
+  ] }]}
+/>
+
+## Strategy everywhere in LLD
+
+| Problem | Strategy |
+|---|---|
+| Parking lot | `PricingStrategy`, `SpotAllocationStrategy` (nearest, spread) |
+| Elevator | `DispatchStrategy` (nearest car, SCAN, zoned) |
+| Splitwise | `SplitStrategy` (equal, exact, percent) |
+| Rate limiter | `RateLimitAlgorithm` (token bucket, sliding window) |
+| Cache | `EvictionPolicy` (LRU, LFU, FIFO) |
+| Ride sharing | `DriverMatchingStrategy`, `SurgePricingStrategy` |
+| Snake & ladder | `DiceStrategy` (normal, loaded for tests) |
+| Notification | `ChannelSelectionStrategy` |
+
+<Callout type="tip" title="Choosing the strategy">
+Avoid moving the `if/else` from the algorithm to the selection. Use a `Map<Key, Strategy>`, a factory, configuration, or let each strategy declare `supports(context)` and pick the first match. In Spring, inject `Map<String, PricingStrategy>` keyed by bean name.
+</Callout>
+
+<Deep title="Strategy vs State vs Template Method" level="Intermediate">
+
+- **Strategy:** the **client** picks the algorithm; strategies don't know about each other.
+- **State:** the **object itself** switches behaviour as its state changes; states know their successors.
+- **Template Method:** variation through **inheritance** (subclass overrides steps); Strategy uses **composition** (pass in an object), so it can change at runtime and avoids class explosion.
+</Deep>
+
+<Deep title="Functional strategies" level="Intermediate">
+
+When a strategy has a single method and no state, a lambda or method reference is enough: `Comparator<T>` is the JDK's most famous strategy (`list.sort(Comparator.comparing(Order::amount))`). Keep classes for strategies that have configuration, names you want to log, or several related methods.
+</Deep>
+
+## Interview questions
+
+<QA q="How does Strategy support the Open/Closed Principle?">
+New behaviour = new strategy class. The context depends only on the interface, so it is closed for modification and open for extension.
+</QA>
+<QA q="What are the downsides?">
+More classes, and clients must know which strategy to choose. Mitigate with a factory/registry and sensible defaults.
+</QA>
+
+<Takeaways>
+- Interchangeable algorithms behind one interface.
+- Inject or look up; never select with a growing if/else.
+- Lambdas for simple stateless strategies.
+- The workhorse of LLD interviews.
+</Takeaways>

@@ -1,0 +1,82 @@
+<Callout type="tldr">
+**Adapter** converts the interface of a class into the interface your code expects. You define **your** clean interface (`PaymentGateway.charge(orderId, paise)`) and write one adapter per third party or legacy API that translates calls, units, data formats and error codes. Your business code never touches the foreign API.
+</Callout>
+
+<Callout type="analogy">
+A travel plug adapter. Your Indian charger (your code) and the UK socket (the third party) both work fine; they just don't fit. The adapter in between translates the shape without modifying either side.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Whenever you integrate something you **don't control** (payment providers, SMS vendors, legacy systems, old internal modules), ask: **"What would the ideal interface look like from my side?"** Write that interface first, in your domain language. Then adapt each vendor to it. Switching vendors later becomes one new class.
+</Callout>
+
+<JavaFile path="patterns/adapter/Demo.java" />
+
+<ClassDiagram title="Object adapter"
+  classes={[
+    { name: 'CheckoutService', x: 10, y: 20, methods: ['+ checkout(orderId, paise)'] },
+    { name: 'PaymentGateway', kind: 'interface', x: 300, y: 20, methods: ['+ charge(orderId, paise): PaymentResult'] },
+    { name: 'RazorpayAdapter', x: 160, y: 190, fields: ['- client: RazorpayClient'], methods: ['+ charge(...)'] },
+    { name: 'LegacyBankAdapter', x: 460, y: 190, fields: ['- api: LegacyBankApi'], methods: ['+ charge(...)'] },
+    { name: 'RazorpayClient', x: 160, y: 360, methods: ['+ createPayment(rupees, receipt)'] },
+    { name: 'LegacyBankApi', x: 460, y: 360, methods: ['+ debit(acc, minor, narration): int'] },
+  ]}
+  relations={[
+    { from: 'CheckoutService', to: 'PaymentGateway', type: 'association' },
+    { from: 'RazorpayAdapter', to: 'PaymentGateway', type: 'implements' },
+    { from: 'LegacyBankAdapter', to: 'PaymentGateway', type: 'implements' },
+    { from: 'RazorpayAdapter', to: 'RazorpayClient', type: 'composition', label: 'adaptee' },
+    { from: 'LegacyBankAdapter', to: 'LegacyBankApi', type: 'composition', label: 'adaptee' },
+  ]}
+/>
+
+## What an adapter typically translates
+
+- **Method names and signatures:** `charge` → `createPayment`.
+- **Units:** paise → rupees as double, milliseconds → seconds.
+- **Data shapes:** your `Address` record → their XML or JSON.
+- **Error handling:** integer codes or vendor exceptions → your `PaymentResult` or domain exceptions.
+- **Sync vs async:** wrap a callback API into a `CompletableFuture`.
+
+## Object adapter vs class adapter
+
+| | Object adapter (composition) | Class adapter (inheritance) |
+|---|---|---|
+| How | holds the adaptee as a field | extends the adaptee and implements the target |
+| Java | always possible | only if adaptee is a non-final class |
+| Flexibility | can adapt subclasses, swap at runtime | fixed at compile time |
+| Recommendation | **default choice** | rarely used |
+
+<Callout type="interview">
+In a payment gateway LLD, say: *"Each provider gets an adapter implementing our `PaymentProvider` interface; a factory or registry picks the provider by config. Adding Stripe means one adapter class."* This combines Adapter + Strategy + Factory naturally.
+</Callout>
+
+<Deep title="Adapter vs Facade vs Decorator vs Proxy" level="Intermediate">
+
+All four wrap something:
+- **Adapter:** changes the interface to one the client expects.
+- **Facade:** offers a new, simpler interface over a whole subsystem.
+- **Decorator:** keeps the same interface, adds behaviour.
+- **Proxy:** keeps the same interface, controls access.
+
+The question to ask is: *does the interface change, and why am I wrapping?*
+</Deep>
+
+<Deep title="Adapters in hexagonal architecture" level="Advanced">
+
+In Ports and Adapters architecture, the domain defines **ports** (interfaces) and the infrastructure provides **adapters**: a JPA adapter for the repository port, a Kafka adapter for the event publisher port, a REST controller as an inbound adapter. Same pattern, applied at the architecture level. JDK examples: `Arrays.asList` (array → List), `InputStreamReader` (byte stream → char stream).
+</Deep>
+
+## Interview questions
+
+<QA q="When would you NOT use an adapter?">
+When you control both sides: just change the interface. Or for a one-off call in a script. Adapters pay off when the foreign API is used in many places or may be replaced.
+</QA>
+
+<Takeaways>
+- Define your interface first, adapt foreign APIs to it.
+- Translate names, units, shapes and errors in the adapter.
+- Prefer object adapters (composition).
+</Takeaways>

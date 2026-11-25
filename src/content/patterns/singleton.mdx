@@ -1,0 +1,96 @@
+<Callout type="tldr">
+**Singleton** ensures a class has **exactly one instance** and provides a global access point to it. Typical uses: configuration, a connection pool, a registry, an ID generator. In Java, the safest implementations are the **enum singleton** and the **holder idiom**. In modern Spring apps you rarely hand-write singletons: every `@Component` is a singleton by default, injected instead of fetched globally.
+</Callout>
+
+<Callout type="analogy">
+A country has one president at a time. Everyone refers to "the president" without creating a new one. But if any citizen could swear in a new president whenever they liked, chaos. The Singleton makes the constructor private and controls the "swearing in".
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask two questions:
+1. **Must there really be only one?** (One hardware printer spooler, one in-memory registry.) Or is it just *convenient* to have one? Convenience is not enough.
+2. **Who needs it?** If many classes reach for `X.getInstance()`, they are hidden dependencies. Prefer creating one instance and **injecting** it, which gives you "single instance" without global state.
+</Callout>
+
+<JavaFile path="patterns/singleton/Demo.java" />
+
+## Five implementations compared
+
+| Version | Lazy | Thread-safe | Cost per call | Notes |
+|---|---|---|---|---|
+| Eager static final | no | yes | none | simplest; fine unless creation is expensive |
+| `synchronized getInstance` | yes | yes | lock every call | simple but slow under contention |
+| Double-checked locking | yes | yes **only with volatile** | one volatile read | classic interview topic |
+| Holder idiom | yes | yes | none | JVM class loading guarantees it |
+| Enum | no (on first use of the enum) | yes | none | also safe against reflection & serialization |
+
+<Sequence title="Why double-checked locking needs volatile"
+  participants={['Thread A', 'instance field', 'Thread B']}
+  messages={[
+    'Thread A>instance field: sees null, enters synchronized',
+    'note Thread A: new DclConfig() = allocate, construct, assign',
+    'Thread A>instance field: JVM may ASSIGN before CONSTRUCT finishes | reordering without volatile',
+    'Thread B>instance field: sees non-null, skips the lock',
+    'Thread B>Thread B: uses a half-constructed object!',
+    'note instance field: volatile forbids this reordering',
+  ]}
+/>
+
+<Callout type="warn" title="Why singletons get a bad name">
+- **Hidden dependencies:** `OrderService` calling `Config.getInstance()` does not show the dependency in its constructor.
+- **Hard to test:** you cannot easily swap in a fake, and state leaks between tests.
+- **Global mutable state:** any code anywhere can change it.
+- **Not really single:** one per **class loader** (app servers can have several) and one per JVM (a cluster has many).
+</Callout>
+
+## The modern alternative
+
+```java
+@Component                      // Spring creates exactly one (singleton scope) and injects it
+public class IdGenerator { ... }
+
+@Service
+public class OrderService {
+    private final IdGenerator ids;               // dependency is explicit and replaceable in tests
+    public OrderService(IdGenerator ids) { this.ids = ids; }
+}
+```
+
+<Callout type="interview">
+If you use a Singleton in an LLD round (e.g. `ParkingLot`), say: *"I'll make ParkingLot a singleton for the demo, but in production I'd let the DI container manage a single instance and inject it, so it stays testable."* That shows you know the trade-off.
+</Callout>
+
+<Deep title="Breaking singletons: reflection, serialization, cloning" level="Advanced">
+
+- **Reflection:** `constructor.setAccessible(true)` can call a private constructor. Defend by throwing in the constructor if an instance already exists. Enums are immune.
+- **Serialization:** deserializing creates a new instance unless you implement `readResolve()` returning the singleton. Enums handle this automatically.
+- **Cloning:** do not implement `Cloneable`, or override `clone()` to throw.
+
+This is why *Effective Java* recommends the single-element enum.
+</Deep>
+
+<Deep title="Singleton in distributed systems" level="Advanced">
+
+A JVM singleton is per process. With 10 instances of your service behind a load balancer you have 10 "singletons". If you need cluster-wide uniqueness (one scheduler running a job, one leader writing), you need [leader election](/m/hld-concepts/leader-election) or a [distributed lock](/m/hld-concepts/distributed-locks), not a Singleton class. Interviewers love this follow up.
+</Deep>
+
+## Interview questions
+
+<QA q="Write a thread-safe lazy singleton.">
+Holder idiom: private constructor, a private static nested class holding `static final INSTANCE`, and `getInstance()` returning `Holder.INSTANCE`. Or double-checked locking with a `volatile` field. Or an enum.
+</QA>
+<QA q="Is a Spring singleton bean the same as the GoF Singleton?">
+No. Spring guarantees one instance **per application context**, managed and injected by the container; the class itself has a normal public constructor and can be instantiated elsewhere (e.g. in tests). GoF Singleton enforces uniqueness inside the class.
+</QA>
+<QA q="Is the singleton's state thread-safe automatically?">
+No. Thread-safe creation is not thread-safe use. If the singleton has mutable state (a counter, a map), protect it like any shared object.
+</QA>
+
+<Takeaways>
+- One instance, global access. Use sparingly.
+- Enum or holder idiom for safe lazy singletons; DCL needs `volatile`.
+- Prefer a DI-managed single instance for testability.
+- A JVM singleton is not cluster-wide.
+</Takeaways>

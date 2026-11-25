@@ -1,0 +1,93 @@
+<Callout type="tldr">
+Three patterns you use every day in Spring Boot. **Dependency Injection:** objects receive their dependencies from outside instead of creating them. **Repository:** a collection-like interface (`save`, `findById`) that hides how data is stored. **Null Object:** a do-nothing implementation used instead of `null`, so callers never need null checks.
+</Callout>
+
+<Callout type="analogy">
+**DI:** a hotel room comes with towels and soap provided; you don't bring your own factory. **Repository:** a library catalogue; you ask for book #42 without knowing which shelf or warehouse it's in. **Null Object:** a "no discount" coupon that is still a valid coupon worth zero, so the cashier's process never breaks.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+- **DI:** for each `new` inside a service ask *"is this a collaborator I might swap or fake?"* If yes, take it as a constructor parameter.
+- **Repository:** ask *"does my business logic mention SQL, JPA or Redis?"* If yes, hide that behind a repository interface named in domain terms.
+- **Null Object:** for each `if (x != null)` ask *"is there a sensible do-nothing behaviour?"* If yes, use a Null Object instead.
+</Callout>
+
+<JavaFile path="patterns/enterprise/Demo.java" />
+
+## Dependency Injection
+
+The demo includes a 20-line **mini container** to demystify Spring: you register how to build each type, and the container builds objects once (singleton scope), wiring dependencies into constructors. Spring does the same with classpath scanning, annotations, proxies and lifecycle callbacks.
+
+| Injection style | Verdict |
+|---|---|
+| Constructor | **Default.** Explicit, immutable (`final` fields), easy to test |
+| Setter | Optional dependencies, rarely circular ones |
+| Field (`@Autowired` on a field) | Concise but hides dependencies, needs reflection in tests |
+
+## Repository
+
+<ClassDiagram title="Repository hides storage"
+  classes={[
+    { name: 'PricingService', x: 20, y: 30, methods: ['+ finalPrice(customerId, amount)'] },
+    { name: 'CustomerRepository', kind: 'interface', x: 320, y: 30, methods: ['+ save(Customer)', '+ findById(id): Optional'] },
+    { name: 'InMemoryCustomerRepository', x: 160, y: 200, w: 240 },
+    { name: 'JpaCustomerRepository', x: 430, y: 200, w: 220 },
+  ]}
+  relations={[
+    { from: 'PricingService', to: 'CustomerRepository', type: 'association' },
+    { from: 'InMemoryCustomerRepository', to: 'CustomerRepository', type: 'implements' },
+    { from: 'JpaCustomerRepository', to: 'CustomerRepository', type: 'implements' },
+  ]}
+/>
+
+- Speak the **domain language**: `findActiveBookingsForShow(showId)`, not `selectByShowIdAndStatusIn`.
+- Return domain objects or `Optional`, not `ResultSet`s.
+- One repository per **aggregate root** (Order, not OrderLine) in DDD terms.
+- In LLD interviews, an in-memory `HashMap` repository behind an interface shows you'd plug a real DB in later.
+
+## Null Object
+
+```java
+// title: BAD null checks everywhere
+DiscountPolicy p = policies.get(tier);
+long d = (p == null) ? 0 : p.discount(amount);
+```
+
+```java
+// title: GOOD Null Object
+DiscountPolicy p = policies.getOrDefault(tier, NoDiscount.INSTANCE);
+long d = p.discount(amount);
+```
+
+Other examples: a `NoOpLogger`, an `EmptyIterator`, `Collections.emptyList()` instead of `null`, a `GuestUser` with no permissions instead of `null` user.
+
+<Callout type="warn">
+A Null Object must be a genuinely valid "do nothing". If absence is an **error** (customer not found when placing an order), throw or return `Optional.empty()`; don't hide the problem behind a silent default.
+</Callout>
+
+<Deep title="Other enterprise patterns worth naming" level="Intermediate">
+
+- **Service Layer:** application services orchestrating use cases.
+- **DTO (Data Transfer Object):** shapes data for APIs, separate from domain entities.
+- **Unit of Work:** tracks changes and commits them in one transaction (JPA's persistence context).
+- **Specification:** composable business rules (`isGold().and(hasNoDues())`), Spring Data JPA supports it.
+- **Value Object:** immutable, compared by value (Money, Email).
+- **Aggregate:** a cluster of objects treated as one unit for consistency (Order + OrderLines).
+</Deep>
+
+## Interview questions
+
+<QA q="How does Spring resolve which bean to inject when there are two implementations?">
+By type, then by qualifier or name: `@Primary` marks a default, `@Qualifier("upi")` selects one, or inject `List<T>` / `Map<String, T>` to get all of them.
+</QA>
+<QA q="Repository vs DAO?">
+A DAO is table/persistence-oriented (CRUD per table). A Repository is domain-oriented, acting like an in-memory collection of aggregates. In practice Spring Data repositories blur the line.
+</QA>
+
+<Takeaways>
+- Constructor-inject collaborators; let a container wire them.
+- Repositories speak the domain and hide storage.
+- Null Objects remove null checks when "do nothing" is valid.
+</Takeaways>

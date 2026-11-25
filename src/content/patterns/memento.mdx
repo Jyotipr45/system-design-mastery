@@ -1,0 +1,55 @@
+<Callout type="tldr">
+**Memento** captures an object's internal state in an **opaque snapshot** so it can be restored later, **without exposing its internals**. Three roles: the **originator** (creates and restores snapshots), the **memento** (the snapshot), and the **caretaker** (stores snapshots, cannot read them). Used for undo, checkpoints, save games and rollback.
+</Callout>
+
+<Callout type="analogy">
+A save point in a video game. The game (originator) writes a save file; the menu (caretaker) lists save slots but cannot edit your health or inventory inside them. Loading a slot restores the exact state.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Do I need to go back to an earlier state, and is that state complex or private?"** If computing an inverse for every action is hard (Command-style undo), snapshot the state instead. Then ask: **"Who is allowed to see inside the snapshot?"** Only the originator.
+</Callout>
+
+<JavaFile path="patterns/memento/Demo.java" />
+
+<Sequence title="Save, damage, restore"
+  participants={['Caretaker (SaveSlots)', 'Originator (GameCharacter)', 'Memento']}
+  messages={[
+    'Caretaker (SaveSlots)>Originator (GameCharacter): save()',
+    'Originator (GameCharacter)>Memento: new Snapshot(level, health, position)',
+    'Originator (GameCharacter)-->Caretaker (SaveSlots): snapshot (opaque)',
+    'note Originator (GameCharacter): play: dragon cave, health drops',
+    'Caretaker (SaveSlots)>Originator (GameCharacter): restore(snapshot)',
+    'Originator (GameCharacter)>Memento: read private fields | only the originator can',
+  ]}
+/>
+
+## Encapsulation is the point
+
+In the demo, `Snapshot` is a nested class with **private** fields. `SaveSlots` can hold and pass it around but cannot read `health` or `level`. That's the difference between Memento and simply exposing getters for everything.
+
+<Callout type="warn" title="Memory cost">
+Snapshots of large objects are expensive. Strategies: limit history length, store **diffs** instead of full copies, snapshot only on significant events, or use immutable/persistent data structures that share unchanged parts.
+</Callout>
+
+<Deep title="Memento at system scale" level="Advanced">
+
+- **Database savepoints** (`SAVEPOINT x; ROLLBACK TO x`).
+- **Checkpointing** in stream processors (Flink snapshots operator state to restore after failure).
+- **VM / container snapshots**, Git commits (snapshots of a tree), Redux time-travel debugging.
+- **Event sourcing** + periodic **snapshots** so rebuilding state doesn't replay millions of events.
+</Deep>
+
+## Interview questions
+
+<QA q="Memento vs Command for undo?">
+Command undoes by applying the inverse operation (cheap memory, needs correct inverses). Memento restores a saved snapshot (always correct, more memory). Often combined: commands store a memento of what they changed.
+</QA>
+
+<Takeaways>
+- Opaque snapshots, restored only by the originator.
+- Caretaker stores, never inspects.
+- Bound memory with limits, diffs or structural sharing.
+</Takeaways>

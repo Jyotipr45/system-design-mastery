@@ -1,0 +1,58 @@
+<Callout type="tldr">
+**Bridge** splits a design along **two independent dimensions** so each can grow separately. The "abstraction" (what: Alert, Report) holds a reference to an "implementor" (how: Email, SMS, Slack). Without Bridge, M kinds × N channels = M×N subclasses. With Bridge, M + N classes combined at runtime.
+</Callout>
+
+<Callout type="analogy">
+A TV remote and a TV. Remotes come in basic and advanced models; TVs come from Sony, LG and Samsung. Any remote can drive any TV through a standard signal. You don't manufacture a "Sony Advanced Remote" and an "LG Basic Remote" separately for every pair.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+When you sketch a hierarchy and see class names that are **combinations of two words from different lists** (`AlertEmail`, `AlertSms`, `ReportEmail`...), you have two dimensions. Ask: **"Can each dimension change independently?"** If yes, make one dimension an interface and let the other hold it.
+</Callout>
+
+<JavaFile path="patterns/bridge/Demo.java" />
+
+<ClassDiagram title="Abstraction holds the implementor (the bridge)"
+  classes={[
+    { name: 'Notification', kind: 'abstract', x: 20, y: 20, fields: ['# channel: Channel'], methods: ['+ send(to)'] },
+    { name: 'Alert', x: 0, y: 200, w: 140 },
+    { name: 'WeeklyReport', x: 160, y: 200, w: 150 },
+    { name: 'Channel', kind: 'interface', x: 430, y: 30, methods: ['+ deliver(to, text)'] },
+    { name: 'EmailChannel', x: 360, y: 200, w: 140 },
+    { name: 'SmsChannel', x: 510, y: 200, w: 130 },
+    { name: 'SlackChannel', x: 650, y: 200, w: 140 },
+  ]}
+  relations={[
+    { from: 'Alert', to: 'Notification', type: 'inherits' },
+    { from: 'WeeklyReport', to: 'Notification', type: 'inherits' },
+    { from: 'Notification', to: 'Channel', type: 'aggregation', label: 'bridge' },
+    { from: 'EmailChannel', to: 'Channel', type: 'implements' },
+    { from: 'SmsChannel', to: 'Channel', type: 'implements' },
+    { from: 'SlackChannel', to: 'Channel', type: 'implements' },
+  ]}
+/>
+
+| Without Bridge | With Bridge |
+|---|---|
+| AlertEmail, AlertSms, AlertSlack, ReportEmail, ReportSms, ReportSlack | Alert, WeeklyReport + Email, Sms, Slack |
+| 2 × 3 = 6 classes, grows multiplicatively | 2 + 3 = 5 classes, grows additively |
+| Adding WhatsApp = 2 new classes | Adding WhatsApp = 1 new class |
+
+<Deep title="Bridge vs Strategy vs Adapter" level="Advanced">
+
+Structurally Bridge looks like Strategy (an object holding an interface). The difference is intent and scope: **Strategy** swaps one algorithm inside a context; **Bridge** is an up-front design decision to separate two whole hierarchies so both can be extended. **Adapter** is applied after the fact to make incompatible things work; Bridge is designed in from the start. JDBC is a famous bridge: the `DriverManager`/`Connection` API (abstraction) over vendor drivers (implementations). SLF4J over Logback/Log4j is similar.
+</Deep>
+
+## Interview questions
+
+<QA q="Give a real example of Bridge.">
+Shapes (Circle, Square) × renderers (Vector, Raster); payment types (one-time, subscription) × providers (Razorpay, Stripe); notifications × channels; JDBC API × drivers.
+</QA>
+
+<Takeaways>
+- Two independent dimensions → two hierarchies joined by composition.
+- Turns M×N classes into M+N.
+- Designed up front, unlike Adapter.
+</Takeaways>

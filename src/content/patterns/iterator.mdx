@@ -1,0 +1,44 @@
+<Callout type="tldr">
+**Iterator** provides a way to traverse a collection **without exposing how it is stored** (array, circular buffer, tree, database cursor, API pages). In Java, implement `Iterable<T>` and return an `Iterator<T>` with `hasNext()` / `next()`, and for-each loops work automatically. Iterators can also be **lazy**, producing items only on demand.
+</Callout>
+
+<Callout type="analogy">
+A TV remote's "next channel" button. You don't need to know how channels are stored or numbered internally; you just press next until you find something.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Should callers care about my internal data structure?"** If you might change from an array to a linked structure, or the data is paged from an API, give callers an iterator instead of the raw structure. Also ask: **"Do I need multiple ways to traverse?"** (forward, reverse, BFS, DFS). Each can be its own iterator.
+</Callout>
+
+<JavaFile path="patterns/iterator/Demo.java" />
+
+## Where custom iterators appear
+
+- **Paginated APIs:** an iterator that fetches the next page when the current one runs out, so callers just loop.
+- **Trees:** in-order, pre-order, level-order iterators (LeetCode "BST Iterator").
+- **Database cursors / streaming results:** process millions of rows without loading them all.
+- **Composite structures:** iterate over all files in a folder tree.
+- **Generators:** infinite sequences (IDs, Fibonacci) computed lazily.
+
+<Callout type="warn" title="Fail-fast iterators">
+Modifying an `ArrayList` while iterating it (except through `iterator.remove()`) throws `ConcurrentModificationException`. Concurrent collections offer **weakly consistent** iterators that never throw but may not reflect recent changes; `CopyOnWriteArrayList` iterates over a snapshot.
+</Callout>
+
+<Deep title="Internal vs external iteration" level="Intermediate">
+
+**External** iteration: the caller drives (`while (it.hasNext())`). **Internal** iteration: you pass behaviour in and the collection drives (`list.forEach(...)`, streams). Internal iteration lets the library optimise (parallelism, laziness, short-circuiting). `Spliterator` is the iterator designed for splitting work across threads in parallel streams.
+</Deep>
+
+## Interview questions
+
+<QA q="Implement a BST iterator with O(h) memory.">
+Keep a stack. Constructor pushes the leftmost path from the root. `next()` pops a node, then pushes the leftmost path of its right child. `hasNext()` checks if the stack is non-empty. Amortised O(1) per call.
+</QA>
+
+<Takeaways>
+- Traverse without exposing storage.
+- Implement `Iterable` for for-each support.
+- Great for paging, trees and lazy generation.
+</Takeaways>
