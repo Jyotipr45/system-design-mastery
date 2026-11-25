@@ -1,0 +1,46 @@
+<Callout type="tldr">
+Duplicates are **normal** in distributed messaging: producer retries after a lost ack, consumer crashes before committing offsets, rebalances, redelivery after visibility timeouts, and upstream clients retrying. Since exactly-once delivery is impractical end to end, make **processing idempotent**: dedup by a **unique message/event id** stored atomically with the side effect, use **upserts/conditional updates**, and make operations naturally idempotent where possible.
+</Callout>
+
+## Where duplicates come from
+
+<Sequence title="Consumer crash before commit"
+  participants={['Kafka', 'Consumer', 'Database']}
+  messages={[
+    'Kafka>Consumer: message offset 41 (credit 500 to wallet 7)',
+    'Consumer>Database: UPDATE balance = balance + 500 | committed in DB',
+    'note Consumer: crashes before committing offset 42',
+    'Kafka>Consumer: after restart/rebalance: offset 41 AGAIN',
+    'Consumer>Database: +500 again -> double credit unless deduplicated',
+  ]}
+/>
+
+| Source | Example |
+|---|---|
+| Producer retry | broker wrote the message but the ack was lost; producer resends |
+| Consumer redelivery | crash/rebalance between processing and offset commit |
+| Queue visibility timeout | SQS message reappears if processing takes longer than the timeout |
+| Upstream retries | the HTTP client retried the request that produced the event |
+| Replays | reprocessing a topic from an old offset |
+
+## Dedup strategies
+
+<Steps>
+<Step title="Give every message a stable id">Generated once at the source (event id, or a deterministic id like orderId + eventType). Never generate it at publish time if the publish can be retried with a new id.</Step>
+<Step title="Store processed ids atomically with the effect">`INSERT INTO processed(event_id)` in the same DB transaction as the business update; a conflict means "already done, skip".</Step>
+<Step title="Or make the effect idempotent">Upsert `(order_id) → status=SHIPPED`; conditional `UPDATE ... WHERE status='PAID'`; set-based writes instead of increments.</Step>
+<Step title="Bound the dedup store">TTL or partition by time (keep ids longer than the maximum redelivery window).</Step>
+<Step title="Producer side">Kafka idempotent producer (`enable.idempotence=true`) removes broker-level duplicates from retries.</Step>
+</Steps>
+
+<Callout type="warn">
+A dedup check in **Redis** followed by a DB write in a separate step isn't atomic: a crash between them can skip or double-apply. Keep the dedup record in the **same transaction** as the effect, or make the effect itself idempotent.
+</Callout>
+
+See [Idempotency](/m/hld-concepts/idempotency) and the runnable redelivery in [Mini Kafka LLD](/m/lld/pub-sub).
+
+<Takeaways>
+- Duplicates are guaranteed under at-least-once.
+- Stable message ids + dedup in the same transaction as the effect.
+- Prefer naturally idempotent writes (upserts, conditional updates).
+</Takeaways>

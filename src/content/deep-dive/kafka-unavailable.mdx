@@ -1,0 +1,47 @@
+<Callout type="tldr">
+If Kafka is unavailable, producers can't publish. Decide per use case: **block/fail the request** (if the event is essential and must be in sync with the action), **buffer** (producer's in-memory buffer with `max.block.ms`, then a local disk spool), or best: use the **transactional outbox** so events are stored in your database with the business change and relayed when Kafka returns. Consumers simply stop and resume from committed offsets. Prevent it with replication (RF=3, min ISR=2) across zones.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"What is the event for, and can the user action succeed without it?"** An `OrderPlaced` event that drives fulfilment must not be lost (outbox). A click-tracking event can be dropped or buffered best-effort. Also distinguish **partial unavailability** (one broker down: leader election, brief errors) from a **full outage**.
+</Callout>
+
+<Flow title="Outbox absorbs a Kafka outage" height={300}
+  nodes={[
+    { id: 'u', label: 'User', kind: 'user', x: 80, y: 140 },
+    { id: 'svc', label: 'Order service', kind: 'service', x: 280, y: 140 },
+    { id: 'db', label: 'DB (orders + outbox)', kind: 'db', x: 510, y: 140 },
+    { id: 'relay', label: 'Outbox relay', kind: 'worker', x: 730, y: 140, sub: 'retries with backoff' },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 900, y: 140, sub: 'DOWN for 10 min' },
+  ]}
+  edges={['u-svc', 'svc-db:one transaction', 'db-relay', 'relay~k']}
+  scenarios={[{ name: 'Outage', steps: ['u>svc: The user places an order.', 'svc>db: Order row + OrderPlaced outbox row commit together. The user gets success: Kafka is not on the request path.', 'db>relay: The relay keeps reading unsent rows and retrying the publish with backoff.', 'relay>k: When Kafka returns, the backlog drains in order. Consumers dedupe by event id (the relay may resend).'] }]}
+/>
+
+## Options compared
+
+| Option | Behaviour during outage | Risk |
+|---|---|---|
+| Synchronous publish, fail request | user sees errors | lower availability |
+| Producer buffer (`buffer.memory`, `max.block.ms`, retries) | rides out short blips (seconds) | lost on process crash |
+| Local disk spool + replay | survives longer outages | operational complexity, ordering |
+| **Transactional outbox / CDC** | requests succeed, events delayed | DB grows during outage; needs relay |
+| Fallback broker | publish elsewhere | duplicate pipelines |
+
+## Prevention
+
+- Replication factor 3, `min.insync.replicas=2`, `acks=all`, brokers spread across AZs.
+- KRaft controller quorum (3 or 5 nodes), monitoring of under-replicated partitions and controller health.
+- Capacity headroom for disk and network; alert on consumer lag.
+
+<QA q="What happens to consumers?">
+They can't fetch; when Kafka returns they resume from the last committed offset (nothing lost, possibly some duplicates). Downstream systems see a delay, so design them to tolerate catch-up bursts (autoscaling consumers up to the partition count).
+</QA>
+
+<Takeaways>
+- Keep Kafka off the critical request path with an outbox.
+- Short blips: producer retries/buffering; long outages: outbox or spool.
+- Prevent with RF=3, min ISR=2, multi-AZ; consumers resume from offsets.
+</Takeaways>

@@ -1,0 +1,41 @@
+<Callout type="tldr">
+A **cache stampede** (thundering herd, dog-piling) happens when a hot key expires or is evicted and **many concurrent requests all miss at once and recompute it**, hammering the database. Fixes: **request coalescing / locking** (only one request rebuilds; others wait or serve stale), **stale-while-revalidate** (serve the old value while refreshing in the background), **probabilistic early refresh** (refresh before expiry with rising probability), **TTL jitter**, and **pre-warming** hot keys.
+</Callout>
+
+<JavaFile path="hld/caching/Demo.java" title="500 concurrent misses: 50 DB calls naive vs 1 with coalescing" />
+
+## Techniques
+
+| Technique | How | Trade-off |
+|---|---|---|
+| **Single flight / coalescing** | per-key in-flight future; followers wait on the leader's result | in-process only (one per server), unless distributed |
+| **Distributed lock** | `SET rebuild:key NX PX 5000`; losers wait briefly or serve stale | extra round trip; lock TTL tuning |
+| **Stale-while-revalidate** | store value with a soft TTL and a hard TTL; after soft expiry serve stale + trigger async refresh | briefly stale data |
+| **Probabilistic early expiration (XFetch)** | each reader refreshes early with probability rising as expiry nears: `now - delta * beta * ln(rand()) >= expiry` | no coordination needed |
+| **TTL jitter** | TTL = base ± random | prevents synchronized mass expiry |
+| **Never expire + background refresh** | a job refreshes hot keys periodically | only for known hot keys |
+
+<Sequence title="Stale-while-revalidate"
+  participants={['Request 1..N', 'Cache', 'Refresher', 'DB']}
+  messages={[
+    'Request 1..N>Cache: GET home:feed (soft TTL passed, hard TTL not)',
+    'Cache-->Request 1..N: return STALE value immediately | users see no latency',
+    'Cache>Refresher: one refresh allowed (lock / flag)',
+    'Refresher>DB: recompute once',
+    'Refresher>Cache: SET new value, reset TTLs',
+  ]}
+/>
+
+<Callout type="think">
+Ask: **"Which keys are hot and expensive to compute?"** Apply coalescing to all of them (cheap insurance), stale-while-revalidate where slight staleness is fine, and pre-warming/background refresh for a handful of extremely hot keys (home page, trending lists).
+</Callout>
+
+<QA q="How is a stampede different from cache penetration and avalanche?">
+**Stampede:** one hot key misses, many requests rebuild it. **Penetration:** requests for keys that don't exist anywhere always miss (cache negative results, Bloom filter). **Avalanche:** many keys expire at once or the cache restarts (TTL jitter, warm-up, protect the DB).
+</QA>
+
+<Takeaways>
+- Let one request rebuild; everyone else waits or gets stale data.
+- Refresh early (probabilistically or in the background) for hot keys.
+- Jitter TTLs; know penetration and avalanche too.
+</Takeaways>

@@ -1,0 +1,48 @@
+<Callout type="tldr">
+If the cache dies, every request falls through to the database, which was sized for maybe 10% of the traffic, so it can collapse too (a cascading failure). Answer in layers: **prevent** (replicated cache, multiple nodes so one failure loses a fraction), **protect the DB** (circuit breaker, rate limiting, request coalescing, load shedding), **degrade gracefully** (stale/local caches, default responses), and **recover safely** (warm up gradually, avoid a thundering herd on restart).
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+First quantify: **"What's the hit rate and how much DB headroom do we have?"** With a 95% hit rate, a cache outage multiplies DB reads by 20x. Then answer three questions: how do we make it unlikely, how do we survive it, and how do we come back.
+</Callout>
+
+<Flow title="Cache outage: what happens and the defences" height={330}
+  nodes={[
+    { id: 'u', label: 'Traffic 100K rps', kind: 'user', x: 80, y: 160 },
+    { id: 'app', label: 'App servers', kind: 'server', x: 290, y: 160, sub: 'local L1 cache' },
+    { id: 'c', label: 'Redis cluster', kind: 'cache', x: 520, y: 60, sub: 'DOWN' },
+    { id: 'cb', label: 'Breaker + limiter', kind: 'gateway', x: 520, y: 220, sub: 'cap DB QPS' },
+    { id: 'db', label: 'Database', kind: 'db', x: 790, y: 220, sub: 'capacity ~10K rps' },
+  ]}
+  edges={['u-app', 'app-c', 'app-cb', 'cb-db']}
+  scenarios={[
+    { name: 'No protection', steps: ['app>c: Redis is unreachable; every lookup misses (and may wait for a timeout first).', 'app>cb>db: 100K rps hit a database built for 10K: connections exhaust, latency explodes, the DB falls over. Now the whole site is down.'] },
+    { name: 'With protection', steps: ['app>c: Fast-failing client (short timeout + breaker) stops waiting on Redis.', '@app: Serve from a small in-process L1 cache / stale copies for hot keys.', 'app>cb: Coalesce identical misses and cap DB QPS; shed non-critical requests (recommendations) first.', 'cb>db: The DB stays within capacity; core flows keep working, degraded.'] },
+  ]}
+/>
+
+## Structured answer
+
+<Steps>
+<Step title="Prevention">Redis with replicas and automatic failover (Sentinel/Cluster), spread across zones; many shards so a node failure loses ~1/N of the cache, not all; capacity alerts.</Step>
+<Step title="Fail fast">Client timeouts of a few ms and a circuit breaker around the cache, so requests don't pile up waiting for a dead cache.</Step>
+<Step title="Protect the source of truth">Request coalescing (single flight), DB connection pool limits, rate limiting on cache-miss paths, prioritised load shedding.</Step>
+<Step title="Degrade">Local in-memory caches for the hottest keys, serve stale data, disable expensive features, show defaults.</Step>
+<Step title="Recover">Bring the cache back empty but warm it gradually (pre-load hot keys, or ramp traffic), add TTL jitter so keys don't all expire together later.</Step>
+</Steps>
+
+<Callout type="interview" title="Sample answer">
+*"With a 95% hit rate the DB would see 20x its normal reads, so it would fail too. I'd prevent it with a replicated, multi-AZ Redis cluster where one node loss only drops a slice of keys. If it still happens, the cache client fails fast behind a breaker, the app serves hot keys from a small local cache, coalesces identical misses and caps DB traffic, shedding non-essential features. On recovery we warm hot keys first and ramp traffic."*
+</Callout>
+
+<QA q="Should the app treat cache errors as misses?">
+Yes, for reads (fall back to the source), but only with the DB protections above. For data where the cache is the primary store (sessions, rate limiter counters), decide fail-open vs fail-closed explicitly.
+</QA>
+
+<Takeaways>
+- A cache outage turns into a DB outage unless the DB is protected.
+- Replicate the cache; fail fast; coalesce, limit and shed; degrade.
+- Warm up gradually on recovery.
+</Takeaways>

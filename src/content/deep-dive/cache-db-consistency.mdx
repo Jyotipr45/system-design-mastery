@@ -1,0 +1,55 @@
+<Callout type="tldr">
+You cannot make a cache and a database perfectly consistent without distributed transactions, so aim for **bounded staleness**. Default: **update the DB, then delete the cache key** (cache-aside), with a **TTL** as a safety net. Know the remaining race (a slow reader re-populating an old value) and its fixes: **delayed double delete**, **versioned values**, or **CDC-driven invalidation** from the database log. Never "update the cache" from two writers.
+</Callout>
+
+## The four orderings
+
+| Strategy | Failure / race | Verdict |
+|---|---|---|
+| Update cache, then DB | DB write fails → cache has data that never existed | bad |
+| Update DB, then update cache | two concurrent writers can leave the older value in cache permanently | bad |
+| Delete cache, then update DB | a reader in between reloads the OLD value from DB into the cache | risky |
+| **Update DB, then delete cache** | rare race: a reader that loaded the old value before the write puts it back after the delete | **default** + TTL |
+
+<Sequence title="The remaining race with DB-then-delete"
+  participants={['Reader', 'Cache', 'DB', 'Writer']}
+  messages={[
+    'Reader>Cache: GET user:42 -> miss',
+    'Reader>DB: SELECT -> old value (v1) | reader is slow (GC pause)',
+    'Writer>DB: UPDATE -> v2',
+    'Writer>Cache: DELETE user:42',
+    'Reader>Cache: SET user:42 = v1 | stale until TTL expires',
+  ]}
+/>
+
+## Fixes for the race
+
+<Steps>
+<Step title="Short TTL">Bounds how long the stale value can live. Always use it.</Step>
+<Step title="Delayed double delete">Delete after the write, and again ~500 ms later (via a scheduled task or queue) to catch the slow reader.</Step>
+<Step title="Versioned writes">Store a version with the value and only SET if the version is newer (Lua script compare); stale writers lose.</Step>
+<Step title="CDC-based invalidation">Debezium tails the DB's commit log and deletes/updates cache keys in commit order. Invalidation happens after commit and retries until success, decoupled from the app.</Step>
+<Step title="Lease (Facebook memcache)">On a miss the cache hands out a lease token; a SET is accepted only with a valid token, and deletes invalidate outstanding leases.</Step>
+</Steps>
+
+<Flow title="CDC-driven invalidation" height={260}
+  nodes={[
+    { id: 'app', label: 'App', kind: 'service', x: 100, y: 130 },
+    { id: 'db', label: 'Database', kind: 'db', x: 330, y: 130, sub: 'binlog / WAL' },
+    { id: 'cdc', label: 'Debezium', kind: 'worker', x: 560, y: 130 },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 760, y: 60 },
+    { id: 'c', label: 'Cache', kind: 'cache', x: 760, y: 200 },
+  ]}
+  edges={['app-db:write', 'db-cdc:log', 'cdc-k', 'k-c:invalidate']}
+  scenarios={[{ name: 'Flow', steps: ['app>db: The app only writes the database.', 'db>cdc: Committed changes are read from the replication log, in order.', 'cdc>k>c: An invalidator consumes change events and deletes affected keys, retrying until it succeeds. The app never forgets to invalidate.'] }]}
+/>
+
+<Callout type="interview" title="Sample answer">
+*"I use cache-aside: write the DB, then delete the key, with a TTL so any inconsistency is bounded. For the slow-reader race I'd add a delayed second delete, or for critical data drive invalidation from CDC so it's ordered and retried. If a read must be strictly fresh (balance before payment), it bypasses the cache."*
+</Callout>
+
+<Takeaways>
+- DB first, then delete (not update) the cache; TTL always.
+- Know the slow-reader race; fix with double delete, versions, leases or CDC.
+- Critical reads bypass the cache.
+</Takeaways>
