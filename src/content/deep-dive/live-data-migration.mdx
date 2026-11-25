@@ -1,0 +1,43 @@
+<Callout type="tldr">
+Migrating data while serving traffic (new database, new schema, new sharding) follows a standard playbook: **dual write** (or CDC) to old and new, **backfill** historical data, **verify** (shadow reads, checksums), **switch reads** gradually behind a feature flag, then **stop writing to the old store**, keeping a **rollback path** until confident. Every step is reversible and observable.
+</Callout>
+
+<Flow title="Zero-downtime migration phases" height={360}
+  nodes={[
+    { id: 'app', label: 'Application', kind: 'service', x: 100, y: 180 },
+    { id: 'old', label: 'Old store', kind: 'db', x: 400, y: 80 },
+    { id: 'new', label: 'New store', kind: 'db', x: 400, y: 280 },
+    { id: 'cdc', label: 'CDC / backfill', kind: 'worker', x: 680, y: 180 },
+    { id: 'ver', label: 'Verifier', kind: 'search', x: 880, y: 180, sub: 'compare / checksums' },
+  ]}
+  edges={['app-old', 'app~new', 'old-cdc', 'cdc-new', 'ver~old', 'ver~new']}
+  scenarios={[{ name: 'Phases', steps: [
+    'app>old: Phase 0: all reads and writes go to the old store.',
+    'old>cdc>new: Phase 1: stream ongoing changes to the new store (CDC, or dual writes from the app) and backfill historical rows in batches (idempotent upserts, throttled).',
+    'ver>new: Phase 2: verify: compare counts and checksums; shadow-read from new and log mismatches without serving them.',
+    'app>new: Phase 3: flip reads to the new store gradually (1%, 10%, 100%) behind a flag. Writes still go to both.',
+    '@new: Phase 4: make new the primary for writes; keep reverse replication to old for a rollback window.',
+    '@old: Phase 5: decommission the old store after a quiet period.',
+  ] }]}
+/>
+
+## Key points
+
+| Concern | Approach |
+|---|---|
+| Consistency during dual writes | prefer CDC from the old DB (single source of truth) over app dual-writes, which can diverge on partial failure |
+| Backfill vs live writes race | upserts with version/updated_at checks (newer wins) |
+| Load | throttle backfill; run off-peak; monitor replication lag |
+| Verification | row counts, per-range checksums, sampled deep compares, shadow traffic |
+| Rollback | every phase reversible: flags for reads/writes, reverse sync |
+| Schema changes | expand → migrate → contract (see [zero-downtime deploys](/m/deep-dive/zero-downtime-deploys)) |
+
+<Callout type="interview" title="Sample answer">
+*"I'd set up CDC from the old database into the new one, backfill history in throttled idempotent batches, verify with checksums and shadow reads, then move reads over gradually with a feature flag. After reads are fully on the new store, I switch writes and keep reverse replication for rollback, and only then decommission the old store."*
+</Callout>
+
+<Takeaways>
+- Sync (CDC/dual write) + backfill + verify + gradual cutover + rollback.
+- Idempotent, version-aware backfills.
+- Feature flags make every step reversible.
+</Takeaways>

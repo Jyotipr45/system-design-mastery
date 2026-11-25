@@ -1,0 +1,47 @@
+<Callout type="tldr">
+Global ordering across a distributed system is expensive, so **order only what must be ordered, by key**. Route all events for an entity (order id, account id, chat conversation) through **one partition** (Kafka key) and process each partition **single-threaded**. Use **sequence numbers/versions** per entity to detect gaps and reject stale updates. Use **logical clocks** (Lamport, vector clocks, hybrid logical clocks) instead of wall clocks to reason about causality.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"What's the smallest scope that needs ordering?"** Events for the same order must be ordered (CREATED before PAID before SHIPPED); events for different orders don't care. That scope becomes the **partition key**, giving parallelism across keys and order within each.
+</Callout>
+
+<Flow title="Per-key ordering with partitions" height={300}
+  nodes={[
+    { id: 'p', label: 'Producers', kind: 'service', x: 90, y: 150 },
+    { id: 'k0', label: 'Partition 0', kind: 'queue', x: 360, y: 60, sub: 'order A events' },
+    { id: 'k1', label: 'Partition 1', kind: 'queue', x: 360, y: 150, sub: 'order B events' },
+    { id: 'k2', label: 'Partition 2', kind: 'queue', x: 360, y: 240, sub: 'order C events' },
+    { id: 'c0', label: 'Consumer 0', kind: 'worker', x: 650, y: 60, sub: 'one thread per partition' },
+    { id: 'c1', label: 'Consumer 1', kind: 'worker', x: 650, y: 195 },
+  ]}
+  edges={['p-k0:key=orderA', 'p-k1:key=orderB', 'p-k2:key=orderC', 'k0-c0', 'k1-c1', 'k2-c1']}
+  scenarios={[{ name: 'Ordering', steps: ['p>k0: All events with key orderA go to partition 0, in send order (idempotent producer keeps order on retries).', 'k0>c0: One consumer thread processes partition 0 sequentially: CREATED, PAID, SHIPPED.', 'k2>c1: Different orders are processed in parallel on other partitions.'] }]}
+/>
+
+## Techniques
+
+| Technique | Use |
+|---|---|
+| Partition by entity key | order within an entity, parallel across entities |
+| Single writer per key | one thread/actor owns an entity's state |
+| Sequence numbers per entity | consumer detects gaps (buffer or fetch missing) and drops duplicates |
+| Version / conditional writes | `UPDATE ... WHERE version = n` rejects out-of-order stale updates |
+| Lamport clocks | total order consistent with causality (counter max+1) |
+| Vector clocks | detect concurrency (neither happened before the other) |
+| Hybrid logical clocks / TrueTime | timestamps close to physical time but causally safe (CockroachDB, Spanner) |
+| Sequencer / total order broadcast | when a global order is truly needed (exchanges, consensus logs) |
+
+<Callout type="warn" title="Ordering breakers">
+Retries with multiple in-flight requests (without idempotent producers), consuming one partition with a thread pool, repartitioning (changing partition count changes key → partition), dead-lettering one message then processing later ones, and using wall-clock timestamps from different machines.
+</Callout>
+
+See [clock skew](/m/deep-dive/clock-skew) and the per-partition ordering demo in [Mini Kafka LLD](/m/lld/pub-sub).
+
+<Takeaways>
+- Order per key, not globally; key = the entity whose events must be ordered.
+- Single-threaded processing per partition; sequence numbers and versions.
+- Logical clocks instead of wall clocks.
+</Takeaways>

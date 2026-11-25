@@ -1,0 +1,45 @@
+<Callout type="tldr">
+Millions of WebSocket connections need: a fleet of **stateless-logic, stateful-connection gateways** (each holding ~100K to 1M connections with event-driven I/O), **L4 load balancing** with least-connections, a **connection registry / pub-sub** to route messages to the right gateway, **heartbeats** to clean up dead connections, **graceful drain** on deploys, **reconnect with jittered backoff + resume tokens**, and tuning of OS limits (file descriptors, memory per socket, ephemeral ports).
+</Callout>
+
+## Capacity
+
+| Item | Rough number |
+|---|---|
+| Memory per idle connection | 10 to 50 KB (buffers + session state) |
+| 1M connections | ~20 to 50 GB RAM on one box (possible with Netty/Go/Erlang, risky as a blast radius) |
+| Typical target | 100K to 500K per gateway; 10M users → 20 to 100 gateways |
+| Heartbeat traffic | 10M × 1 ping/30 s ≈ 333K small frames/s cluster-wide |
+
+<Flow title="Gateway fleet" height={360}
+  nodes={[
+    { id: 'u', label: 'Clients', kind: 'mobile', x: 70, y: 180 },
+    { id: 'lb', label: 'L4 LB', kind: 'lb', x: 230, y: 180, sub: 'least connections' },
+    { id: 'g1', label: 'Gateway 1', kind: 'server', x: 420, y: 80, sub: '300K conns' },
+    { id: 'g2', label: 'Gateway N', kind: 'server', x: 420, y: 280, sub: '300K conns' },
+    { id: 'reg', label: 'Session registry', kind: 'cache', x: 680, y: 80, sub: 'user -> gateway' },
+    { id: 'bus', label: 'Pub/Sub', kind: 'stream', x: 680, y: 280, sub: 'per-gateway channels' },
+    { id: 'svc', label: 'Backend services', kind: 'service', x: 900, y: 180 },
+  ]}
+  edges={['u-lb', 'lb-g1', 'lb-g2', 'g1-reg', 'g2-reg', 'svc-reg', 'svc-bus', 'bus-g1', 'bus-g2']}
+  scenarios={[{ name: 'Send to user X', steps: ['u>lb>g1: User X connects; gateway 1 authenticates and registers X -> g1 (with TTL refreshed by heartbeats).', 'svc>reg: A backend wants to notify X: look up X\'s gateway(s).', 'svc>bus>g1: Publish to gateway 1\'s channel; it writes the frame to X\'s socket.', '@g2: Gateways hold no business logic, so any can be restarted after draining.'] }]}
+/>
+
+## Operational must-haves
+
+<Steps>
+<Step title="Event-driven I/O">Netty/epoll, Go goroutines, Erlang processes: never a thread per connection.</Step>
+<Step title="OS tuning">`ulimit -n` (file descriptors) in the millions, TCP buffer sizes, keepalive, ephemeral port ranges on proxies.</Step>
+<Step title="Heartbeats">App-level ping/pong every 20 to 30 s; close silent connections; keeps NAT/LB idle timers alive.</Step>
+<Step title="Reconnect storms">Clients reconnect with exponential backoff + jitter; servers rate-limit accepts; resume from last message id so no data is lost.</Step>
+<Step title="Deploys">Drain: stop accepting, send "reconnect elsewhere" in waves, then shut down.</Step>
+<Step title="Balance">Least-connections LB plus periodic rebalancing, since long-lived connections stick to old nodes after scale-out.</Step>
+</Steps>
+
+See [WebSockets & SSE](/m/hld-concepts/websockets-sse) and [WhatsApp](/m/hld-problems/whatsapp).
+
+<Takeaways>
+- Thin stateful gateways + registry + pub/sub.
+- Event-driven I/O, OS tuning, heartbeats.
+- Jittered reconnects with resume; drain on deploy; rebalance.
+</Takeaways>

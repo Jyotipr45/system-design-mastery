@@ -1,0 +1,36 @@
+<Callout type="tldr">
+Retries are necessary (networks fail) but dangerous for non-idempotent writes. Make retries safe with an **idempotency key generated once per logical operation** and reused on every retry, **server-side dedup** atomic with the write, retries only on **retryable errors** (timeouts, 5xx, 429, not 4xx), **exponential backoff with jitter**, a **retry budget**, and retrying at **one layer** only to avoid retry storms.
+</Callout>
+
+## Safe retry recipe
+
+<Steps>
+<Step title="Generate the key before the first attempt">The client creates `Idempotency-Key: uuid` when the user acts, stores it with the pending operation (even across app restarts), and sends the same key on every retry.</Step>
+<Step title="Server claims the key atomically">Unique constraint insert; duplicates return the stored result. See [guarantee idempotency](/m/deep-dive/guarantee-idempotency).</Step>
+<Step title="Classify errors">Retry timeouts, connection resets, 502/503/504, 429 (respect Retry-After). Don't retry 400/401/403/404/409/422: they'll fail again.</Step>
+<Step title="Back off with jitter">`sleep = random(0, min(cap, base * 2^attempt))`, max 3 to 5 attempts, overall deadline.</Step>
+<Step title="Budget and layering">Limit retries to ~10% of traffic (token bucket for retries); retry at the edge or the nearest caller only.</Step>
+</Steps>
+
+<JavaFile path="hld/resilience/Demo.java" title="Backoff with full jitter, circuit breaker and bulkhead" />
+
+<Sequence title="Retry storm across layers"
+  participants={['Client', 'Gateway', 'Service A', 'Service B (struggling)']}
+  messages={[
+    'Client>Gateway: request (client retries x3)',
+    'Gateway>Service A: (gateway retries x3)',
+    'Service A>Service B (struggling): (A retries x3)',
+    'note Service B (struggling): 1 user request -> up to 27 calls: B gets crushed',
+    'note Client: fix: retry in ONE layer, budget retries, breakers open fast',
+  ]}
+/>
+
+<Callout type="interview" title="Sample answer">
+*"Each logical write gets an idempotency key created once on the client and reused for retries; the server dedupes it with a unique constraint in the same transaction as the write and returns the original response. We only retry transient errors, with exponential backoff and jitter, a small retry budget, and only at one layer, with circuit breakers so we don't amplify an outage."*
+</Callout>
+
+<Takeaways>
+- Same key on every retry; server dedupes atomically.
+- Retry only transient errors, with jittered backoff and a budget.
+- One retry layer; breakers prevent storms.
+</Takeaways>

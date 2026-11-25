@@ -1,0 +1,42 @@
+<Callout type="tldr">
+A sudden 10x spike (viral event, sale, bot attack) needs both **absorption** and **protection**. Absorb: **autoscale** stateless tiers (with pre-warming for known events), **cache and CDN** aggressively, **queue** non-urgent work. Protect: **rate limiting**, **load shedding** of low-priority traffic, **circuit breakers**, **backpressure**, **waiting rooms**, and **graceful degradation** of non-critical features. Find the true bottleneck (usually the database or a downstream API) and plan for it.
+</Callout>
+
+## Triage: what breaks first?
+
+<Flow title="Where 10x traffic lands" height={330}
+  nodes={[
+    { id: 'u', label: '10x users', kind: 'user', x: 70, y: 160 },
+    { id: 'cdn', label: 'CDN', kind: 'cdn', x: 250, y: 60, sub: 'scales by itself' },
+    { id: 'gw', label: 'Gateway', kind: 'gateway', x: 250, y: 220, sub: 'rate limit, shed' },
+    { id: 'app', label: 'App tier', kind: 'server', x: 460, y: 220, sub: 'autoscale' },
+    { id: 'c', label: 'Cache', kind: 'cache', x: 680, y: 110, sub: 'hit rate is king' },
+    { id: 'db', label: 'Database', kind: 'db', x: 680, y: 260, sub: 'usual bottleneck' },
+    { id: 'q', label: 'Queue', kind: 'queue', x: 880, y: 220, sub: 'defer work' },
+  ]}
+  edges={['u-cdn', 'u-gw', 'gw-app', 'app-c', 'app-db', 'app-q']}
+  scenarios={[{ name: 'Survive the spike', steps: ['u>cdn: Static and cacheable responses are served at the edge: increase TTLs, cache more pages for anonymous users.', 'u>gw: The gateway enforces per-client limits and sheds low-priority endpoints (recommendations, analytics) first.', 'gw>app: Stateless app servers autoscale (pre-scale before planned events; autoscaling takes minutes).', 'app>c: Keep the DB safe by maximising cache hits (coalescing, longer TTLs, serve stale).', 'app>q: Push non-urgent writes (emails, analytics, image processing) to queues and drain them later.', '@db: If the DB is still the limit: read replicas, disable expensive queries, waiting room for the hottest flow.'] }]}
+/>
+
+## Playbook
+
+| Layer | Action |
+|---|---|
+| Edge | CDN, cache anonymous pages, WAF/bot blocking |
+| Admission | rate limits per user/IP/key; waiting room for flash sales |
+| Priority | load shedding by criticality (checkout > browse > recommendations) |
+| Compute | autoscaling with headroom; pre-warm; keep instances warm (JIT, connection pools) |
+| Data | cache hit rate, read replicas, connection pool limits, kill runaway queries |
+| Async | queues + workers for non-interactive work; backpressure on producers |
+| Dependencies | timeouts, breakers, bulkheads, fallbacks for third parties |
+| Product | feature flags to switch off heavy features; simplified pages |
+
+<Callout type="think">
+Ask: **"Is the spike planned or unplanned? Legitimate or abusive?"** Planned (sale, launch): load test at 10x beforehand, pre-scale, warm caches, prepare a waiting room. Unplanned: rely on autoscaling + shedding + degradation. Abusive: block at the edge.
+</Callout>
+
+<Takeaways>
+- Absorb with autoscaling, caching, CDN and queues.
+- Protect with rate limits, shedding, breakers, backpressure, waiting rooms.
+- The database and third parties are usually the real bottleneck: plan for them.
+</Takeaways>

@@ -1,0 +1,44 @@
+<Callout type="tldr">
+In a multi-service operation, some steps can succeed while others fail or **time out with unknown outcome**. Handle it with **sagas** (each step has a compensating action), **idempotent steps** that can be retried safely, **timeouts plus status checks** for unknown outcomes, **persistent workflow state** (orchestrator or workflow engine) so progress survives crashes, the **outbox** for reliable events, and **reconciliation jobs** that find and repair stuck or inconsistent states.
+</Callout>
+
+## The three outcomes of a remote call
+
+| Outcome | What you know | What to do |
+|---|---|---|
+| Success | it happened | continue |
+| Definite failure (4xx, explicit decline) | it didn't happen | compensate previous steps |
+| **Unknown** (timeout, connection reset) | maybe it happened | retry idempotently, or query status; never assume either way |
+
+<Sequence title="Order saga with a failure mid-way"
+  participants={['Orchestrator', 'Payment', 'Inventory', 'Shipping']}
+  messages={[
+    'Orchestrator>Payment: charge (key = order-77)',
+    'Payment-->Orchestrator: charged',
+    'Orchestrator>Inventory: reserve (key = order-77)',
+    'note Orchestrator: timeout! unknown outcome',
+    'Orchestrator>Inventory: retry reserve (same key) | idempotent: no double reservation',
+    'Inventory-->Orchestrator: OUT_OF_STOCK',
+    'Orchestrator>Payment: refund (key = order-77-refund) | compensation',
+    'note Orchestrator: order -> CANCELLED, user notified',
+  ]}
+/>
+
+## Building blocks
+
+<Steps>
+<Step title="Persist workflow state">An orchestrator records each step's status in a DB (or use Temporal/Step Functions) so a crash resumes from the last step instead of starting over or forgetting.</Step>
+<Step title="Idempotent steps and compensations">Every step and every compensation takes a deterministic key; retries are always safe.</Step>
+<Step title="Timeouts and bounded retries">Then escalate to compensation or manual review.</Step>
+<Step title="Reliable messaging">Outbox for events; consumers dedupe.</Step>
+<Step title="Reconciliation">Periodic jobs compare systems (orders PAID but not reserved for 10 minutes; PSP settlement vs ledger) and fix or alert.</Step>
+<Step title="Design order">Put irreversible or external steps (send email, ship) last, after the uncertain ones.</Step>
+</Steps>
+
+See [Distributed transactions](/m/hld-concepts/distributed-transactions) and [Fault tolerance](/m/hld-concepts/fault-tolerance).
+
+<Takeaways>
+- Treat timeouts as unknown outcomes; retry idempotently or check status.
+- Sagas with compensations, persisted workflow state, outbox.
+- Reconciliation catches what slips through.
+</Takeaways>
