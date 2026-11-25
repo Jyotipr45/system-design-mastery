@@ -1,0 +1,68 @@
+<Callout type="tldr">
+A food delivery platform (Swiggy, Zomato, DoorDash) is a **three-sided marketplace**: customers, restaurants, delivery partners. Core flows: **discovery** (restaurants near you, open, serviceable, ranked), **ordering + payment** (cart, pricing, saga across order/payment/restaurant), **dispatch** (assign a rider with batching and timing so food doesn't wait), and **live tracking**. It combines [Uber-style geo matching](/m/hld-problems/uber) with e-commerce ordering and a long **order state machine**.
+</Callout>
+
+## 1. Requirements
+
+- Browse nearby restaurants and menus; place orders; pay; restaurant accepts and prepares; rider assigned, picks up, delivers; live tracking; ratings.
+- 5M orders/day, dinner peaks 3 to 5x; delivery promise (ETA) accuracy matters.
+
+## 2. Order lifecycle
+
+<StateMachine title="Order states" height={320}
+  states={[
+    { id: 'PLACED', x: 90, y: 160, initial: true },
+    { id: 'PAID', x: 260, y: 70 },
+    { id: 'ACCEPTED', x: 440, y: 70 },
+    { id: 'PREP', label: 'PREPARING', x: 620, y: 70 },
+    { id: 'PICKED', label: 'PICKED UP', x: 800, y: 160 },
+    { id: 'DELIVERED', x: 620, y: 260, final: true, color: '#34d399' },
+    { id: 'CANCELLED', x: 260, y: 260, final: true, color: '#f87171' },
+  ]}
+  transitions={['PLACED>PAID: payment ok', 'PLACED>CANCELLED: payment failed', 'PAID>ACCEPTED: restaurant accepts', 'PAID>CANCELLED: restaurant rejects (refund)', 'ACCEPTED>PREP: start cooking', 'PREP>PICKED: rider picks up', 'PICKED>DELIVERED: handed over']}
+/>
+
+## 3. Architecture
+
+<Flow title="Ordering and dispatch" height={400}
+  nodes={[
+    { id: 'c', label: 'Customer app', kind: 'mobile', x: 70, y: 110 },
+    { id: 'disc', label: 'Discovery', kind: 'search', x: 270, y: 50, sub: 'geo + ranking' },
+    { id: 'ord', label: 'Order service', kind: 'service', x: 270, y: 190, sub: 'saga orchestrator' },
+    { id: 'pay', label: 'Payments', kind: 'service', x: 480, y: 120 },
+    { id: 'rest', label: 'Restaurant app', kind: 'client', x: 480, y: 250 },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 480, y: 360 },
+    { id: 'disp', label: 'Dispatch', kind: 'cpu', x: 700, y: 250, sub: 'rider matching + batching' },
+    { id: 'rider', label: 'Rider app', kind: 'mobile', x: 900, y: 250 },
+    { id: 'track', label: 'Tracking', kind: 'gateway', x: 700, y: 360, sub: 'WS to customer' },
+  ]}
+  edges={['c-disc', 'c-ord', 'ord-pay', 'ord-rest', 'ord-k', 'k-disp', 'disp-rider', 'rider-track', 'track~c']}
+  scenarios={[{ name: 'Place an order', steps: [
+    'c>disc: Discovery shows open restaurants that can deliver to this address (serviceability polygons, prep load), ranked.',
+    'c>ord: Checkout: the order service reprices the cart (never trust client prices) and starts a saga.',
+    'ord>pay: Authorise payment (idempotency key = order id).',
+    'ord>rest: Push the order to the restaurant tablet; it accepts and gives a prep time.',
+    'ord>k>disp: OrderAccepted triggers dispatch: assign a rider timed to arrive when food is ready, possibly batching two nearby orders.',
+    'disp>rider>track: Rider location pings feed live tracking and ETA updates to the customer.',
+  ] }]}
+/>
+
+## 4. Deep dives
+
+<Deep title="Dispatch is an optimisation problem" level="Advanced" open>
+Assigning riders greedily (nearest available) is simple but suboptimal at peak. Better: every few seconds, solve a batch assignment over pending orders and available riders (Hungarian algorithm / heuristics) minimising total delay, considering food-ready time, rider travel time and batching (one rider, two orders from the same area). Same geo-index foundations as Uber.
+</Deep>
+
+<Deep title="Consistency across services" level="Advanced">
+Order, payment and restaurant acceptance form a **saga**: payment authorised → restaurant accepts → capture; restaurant rejects → void/refund. Use the [outbox pattern](/m/hld-concepts/distributed-transactions) for events and idempotent consumers. Menu/price changes during checkout are handled by repricing and confirming with the user.
+</Deep>
+
+<Deep title="Peak load" level="Advanced">
+Discovery is read-heavy: cache restaurant lists per geo cell for a short TTL, precompute rankings, and degrade (hide less important widgets) at peak. Restaurant availability changes often (busy kitchens) and is pushed as events to the discovery index.
+</Deep>
+
+<Takeaways>
+- Marketplace: discovery, ordering saga, dispatch, tracking.
+- Long order state machine; idempotent payments.
+- Dispatch = geo matching + timing + batching optimisation.
+</Takeaways>

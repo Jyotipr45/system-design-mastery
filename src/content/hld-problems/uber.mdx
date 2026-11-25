@@ -1,0 +1,70 @@
+<Callout type="tldr">
+Uber's core loop: **drivers stream locations** every ~4 s into a **geo index** (in-memory, cell-based: geohash/H3), **riders request trips**, a **matching/dispatch service** finds nearby available drivers (cell + neighbours, sorted by ETA), offers the trip to drivers one at a time or in batches, and a **trip service** runs the trip **state machine**. Pricing (surge) uses supply/demand per area. Everything is sharded **by geography**.
+</Callout>
+
+## 1. Requirements
+
+- Riders see nearby cars, request rides, get matched, track the driver live, pay at the end.
+- Drivers go online/offline, stream location, accept/decline trips.
+- 20M trips/day; 5M active drivers pinging every 4 s; matching in a few seconds; high availability.
+
+## 2. Estimates
+
+| | |
+|---|---|
+| Location updates | 5M / 4 s = **1.25M writes/s** (mostly in-memory, last position only) |
+| Trip requests | 20M/day ≈ 230/s (peak ~2K/s, concentrated in cities) |
+| Location history | 1.25M × 50 B × 86,400 ≈ 5 TB/day → stream to cold storage for analytics |
+
+## 3. Architecture
+
+<Flow title="Ride hailing" height={400}
+  nodes={[
+    { id: 'd', label: 'Driver app', kind: 'mobile', x: 70, y: 90 },
+    { id: 'r', label: 'Rider app', kind: 'mobile', x: 70, y: 280 },
+    { id: 'gw', label: 'Gateways (WS)', kind: 'gateway', x: 250, y: 180 },
+    { id: 'loc', label: 'Location service', kind: 'service', x: 450, y: 70 },
+    { id: 'geo', label: 'Geo index', kind: 'cache', x: 680, y: 70, sub: 'H3 cell -> drivers' },
+    { id: 'match', label: 'Dispatch / matching', kind: 'cpu', x: 450, y: 200 },
+    { id: 'trip', label: 'Trip service', kind: 'service', x: 450, y: 320, sub: 'state machine' },
+    { id: 'tdb', label: 'Trips DB', kind: 'db', x: 680, y: 320 },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 880, y: 200, sub: 'pings, events' },
+  ]}
+  edges={['d-gw', 'r-gw', 'gw-loc', 'loc-geo', 'gw-match', 'match-geo', 'match-trip', 'trip-tdb', 'loc-k', 'trip-k']}
+  scenarios={[
+    { name: 'Driver pings', steps: ['d>gw>loc: Every 4 s: driver id, lat/lng, heading, status.', 'loc>geo: Update the driver\'s cell (remove from old cell, add to new), with a TTL so silent drivers disappear.', 'loc>k: Also publish to Kafka for ETA models, surge, analytics and trip tracking.'] },
+    { name: 'Request a ride', steps: ['r>gw>match: Rider requests from a location.', 'match>geo: Query the rider\'s cell and neighbouring rings for AVAILABLE drivers.', '@match: Rank by road ETA (not straight-line distance), rating, vehicle type.', 'match>trip: Offer to the best driver with a 10 s timeout; on decline/timeout, the next one. Locking ensures a driver gets one offer at a time.', 'trip>tdb: Accepted: trip REQUESTED -> DRIVER_ASSIGNED, rider notified, live tracking starts.'] },
+  ]}
+/>
+
+<StateMachine title="Trip lifecycle" height={300}
+  states={[
+    { id: 'REQ', label: 'REQUESTED', x: 100, y: 150, initial: true },
+    { id: 'ASG', label: 'ASSIGNED', x: 300, y: 70 },
+    { id: 'ARR', label: 'DRIVER ARRIVED', x: 520, y: 70 },
+    { id: 'ON', label: 'IN PROGRESS', x: 740, y: 70 },
+    { id: 'DONE', label: 'COMPLETED', x: 740, y: 230, final: true, color: '#34d399' },
+    { id: 'CAN', label: 'CANCELLED', x: 300, y: 230, final: true, color: '#f87171' },
+  ]}
+  transitions={['REQ>ASG: driver accepts', 'REQ>CAN: no driver / rider cancels', 'ASG>ARR: driver arrives', 'ASG>CAN: cancel (fee rules)', 'ARR>ON: rider picked up', 'ON>DONE: drop-off + payment']}
+/>
+
+## 4. Deep dives
+
+<Deep title="Geo index design" level="Advanced" open>
+Keep only the **latest position** per driver in memory, indexed by cell (H3 hexagons at Uber). Shard by city/region so a city's dispatch is local. Hexagons have uniform neighbour distances, which makes "k rings around me" queries clean. Search expanding rings until enough candidates are found. See [geospatial](/m/hld-concepts/geospatial) and the runnable quadtree demo.
+</Deep>
+
+<Deep title="Consistency in dispatch" level="Advanced">
+A driver must not be assigned two trips. Use a per-driver lock or a conditional update (`status AVAILABLE -> OFFERED` with a version) when sending an offer. Trips are written to a strongly consistent store; location data is ephemeral and eventually consistent.
+</Deep>
+
+<Deep title="Surge pricing and ETA" level="Advanced">
+Aggregate requests (demand) and available drivers (supply) per cell per minute in a stream processor; a multiplier is derived from the ratio and smoothed. ETAs come from a routing engine with live traffic ([Google Maps lesson](/m/hld-problems/google-maps)) plus ML corrections.
+</Deep>
+
+<Takeaways>
+- High-rate location pings into an in-memory cell index sharded by city.
+- Match by ETA among nearby available drivers; one offer at a time per driver.
+- Trip as a persisted state machine; stream everything to Kafka.
+</Takeaways>

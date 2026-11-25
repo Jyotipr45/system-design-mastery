@@ -1,0 +1,67 @@
+<Callout type="tldr">
+A payment system must be **correct before fast**: never lose or duplicate money. Components: a **payment service** (API with idempotency keys, state machine), **PSP integrations** via adapters (cards, UPI), a **double-entry ledger** (immutable source of truth for balances), a **wallet/balance service**, **webhooks/async status** handling, and daily **reconciliation** against PSP and bank settlement files. Retries are safe only because every step is **idempotent**.
+</Callout>
+
+## 1. Requirements
+
+- Accept payments (card, UPI, wallets) for orders; refunds (full/partial); payouts to merchants.
+- 1M transactions/day (peaks 1K/s); exactly-once effect on money; auditability; PCI-DSS compliance (don't store raw card data: tokenise).
+
+## 2. Payment flow
+
+<Sequence title="Pay for an order"
+  participants={['Checkout', 'Payment service', 'PSP', 'Ledger', 'Order service']}
+  messages={[
+    'Checkout>Payment service: POST /payments {orderId, amount} Idempotency-Key | key = order id + attempt',
+    'Payment service>Payment service: create payment CREATED (unique key), then PROCESSING',
+    'Payment service>PSP: charge (pass the idempotency key) | card token, never raw PAN',
+    'PSP-->Payment service: pending / 3-DS challenge / success',
+    'PSP-->Payment service: webhook: SUCCEEDED | may arrive late, twice, or out of order',
+    'Payment service>Ledger: debit customer_receivable, credit merchant_payable | double entry, one transaction',
+    'Payment service>Order service: PaymentSucceeded event (outbox)',
+  ]}
+/>
+
+## 3. Architecture
+
+<Flow title="Payment platform" height={380}
+  nodes={[
+    { id: 'api', label: 'Payment API', kind: 'gateway', x: 90, y: 180, sub: 'idempotency, auth' },
+    { id: 'ps', label: 'Payment service', kind: 'service', x: 300, y: 180, sub: 'state machine' },
+    { id: 'pdb', label: 'Payments DB', kind: 'db', x: 300, y: 330 },
+    { id: 'psp', label: 'PSP adapters', kind: 'external', x: 530, y: 80, sub: 'Stripe, Razorpay, UPI' },
+    { id: 'led', label: 'Ledger', kind: 'db', x: 530, y: 260, sub: 'append-only double entry' },
+    { id: 'rec', label: 'Reconciliation', kind: 'worker', x: 780, y: 260, sub: 'daily batch' },
+    { id: 'files', label: 'Settlement files', kind: 'storage', x: 780, y: 80 },
+  ]}
+  edges={['api-ps', 'ps-pdb', 'ps-psp', 'ps-led', 'psp-files', 'files-rec', 'led-rec']}
+  scenarios={[{ name: 'End to end', steps: [
+    'api>ps: Validate, dedupe by idempotency key, create the payment record.',
+    'ps>psp: Route to a PSP (by method, cost, success rate) through an adapter.',
+    'ps>led: On success, write balanced ledger entries in one DB transaction.',
+    'psp>files: PSPs later send settlement reports (what they actually paid out, minus fees).',
+    'files>rec: Reconciliation matches every ledger entry with PSP records; mismatches go to an exceptions queue for investigation.',
+  ] }]}
+/>
+
+## 4. Deep dives
+
+<Deep title="Double-entry ledger" level="Advanced" open>
+Every movement = at least two entries that sum to zero (debit one account, credit another). Entries are **immutable**; corrections are new reversing entries. Balances are derived (cached and periodically verified). This makes it impossible to silently create or destroy money, and gives a full audit trail. See the runnable [Digital Wallet LLD](/m/lld/digital-wallet).
+</Deep>
+
+<Deep title="Handling unknown outcomes" level="Advanced">
+A PSP call times out: did it charge? Never blindly retry with a new key, and never mark it failed. Keep the payment in PROCESSING, query the PSP's status endpoint with the same idempotency key, and rely on webhooks; a sweeper job resolves stuck payments. Webhooks are verified (signature), deduplicated by event id, and applied through the state machine (ignore transitions that go backwards).
+</Deep>
+
+<Deep title="Security and compliance" level="Intermediate">
+Card data goes from the client straight to the PSP's hosted fields/SDK, returning a token, so your servers stay out of most PCI scope. Encrypt sensitive data at rest, strict access controls, audit logs, fraud checks (velocity rules, ML scoring) before authorisation.
+</Deep>
+
+See the in-process [Payment Gateway LLD](/m/lld/payment-gateway), [idempotency](/m/hld-concepts/idempotency) and [sagas/outbox](/m/hld-concepts/distributed-transactions).
+
+<Takeaways>
+- Idempotency keys end to end; explicit payment state machine.
+- Double-entry immutable ledger as the source of truth.
+- Webhooks + status polling for unknown outcomes; daily reconciliation.
+</Takeaways>

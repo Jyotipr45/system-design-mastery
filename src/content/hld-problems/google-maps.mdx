@@ -1,0 +1,66 @@
+<Callout type="tldr">
+Google Maps has three big subsystems: **map rendering** (pre-rendered or vector **tiles** per zoom level served from a CDN), **routing** (shortest path on a road graph with billions of edges, made fast by **graph partitioning / contraction hierarchies** and precomputation), and **ETA + live traffic** (aggregating location pings from phones into per-road-segment speeds, plus ML for predictions). Search/geocoding and navigation sessions sit on top.
+</Callout>
+
+## 1. Requirements
+
+- Show the map at any zoom; search places/addresses; route A → B (car, walk, transit) with ETA; turn-by-turn navigation with rerouting; live traffic.
+- 1B MAU; tile loads instant; route computation under ~1 s; ETAs accurate.
+
+## 2. Map tiles
+
+| Zoom level | Tiles to cover Earth |
+|---|---|
+| 0 | 1 |
+| 10 | ~1 million |
+| 18 | ~69 billion (only populated areas rendered) |
+
+Tiles are addressed by `(z, x, y)`, so they're perfectly cacheable: CDN + client cache. **Vector tiles** (geometry + styles rendered on device) are smaller than PNGs and allow rotation, 3D and style changes without re-downloading.
+
+## 3. Routing
+
+<Flow title="Route request" height={360}
+  nodes={[
+    { id: 'u', label: 'User', kind: 'mobile', x: 80, y: 180 },
+    { id: 'geo', label: 'Geocoding', kind: 'search', x: 280, y: 70, sub: 'address -> lat/lng' },
+    { id: 'route', label: 'Routing service', kind: 'service', x: 280, y: 180 },
+    { id: 'graph', label: 'Road graph', kind: 'db', x: 530, y: 120, sub: 'partitioned + precomputed shortcuts' },
+    { id: 'traffic', label: 'Live traffic', kind: 'stream', x: 530, y: 260, sub: 'segment speeds' },
+    { id: 'eta', label: 'ETA model', kind: 'cpu', x: 780, y: 180, sub: 'ML: history + live' },
+  ]}
+  edges={['u-geo', 'u-route', 'route-graph', 'route-traffic', 'route-eta']}
+  scenarios={[{ name: 'Directions', steps: [
+    'u>geo: Resolve origin and destination text to coordinates and snap them to the nearest road segments.',
+    'route>graph: Run a bidirectional search on a graph with shortcuts (contraction hierarchies): milliseconds instead of exploring millions of nodes with plain Dijkstra.',
+    'route>traffic: Edge weights use current segment speeds, not just speed limits.',
+    'route>eta: Candidate routes get ETAs from a model combining live traffic and historical patterns for this time of day.',
+  ] }]}
+/>
+
+| Algorithm | Idea | Use |
+|---|---|---|
+| Dijkstra | expand cheapest node first | correct but explores too much at continental scale |
+| A* | Dijkstra + heuristic (straight-line distance) | faster, still large |
+| Bidirectional search | search from both ends, meet in middle | ~2x faster |
+| **Contraction hierarchies** | precompute shortcut edges skipping unimportant nodes; query only climbs "up" the hierarchy | milliseconds per query |
+| Graph partitioning (CRP) | precompute routes between region boundary nodes; fast metric updates for traffic | Bing/Apple style |
+
+## 4. Live traffic
+
+Phones running navigation send location pings every few seconds → stream processor **map-matches** pings to road segments → computes average speed per segment per minute (windowed aggregation) → publishes a traffic layer and updates routing weights. Anomalies (sudden zero speeds) flag incidents.
+
+<Deep title="Storage of the road network" level="Advanced" open>
+The world graph has hundreds of millions of nodes and billions of edges. It's partitioned geographically (e.g. S2 cells or countries) into shards held **in memory** by routing servers, with precomputed overlays for long-distance routes. Map data updates (new roads) are batch-processed and rolled out as new graph versions.
+</Deep>
+
+<Deep title="Navigation sessions" level="Intermediate">
+During navigation the client follows the route locally; the server sends updates (traffic ahead, better route) and recomputes on deviation (rerouting). Offline maps download vector tiles + a regional graph for on-device routing.
+</Deep>
+
+See [geospatial indexing](/m/hld-concepts/geospatial) and [batch vs stream](/m/hld-concepts/batch-vs-stream).
+
+<Takeaways>
+- Tiles by (z, x, y): precomputed, CDN-cached, vector for flexibility.
+- Routing on a partitioned in-memory graph with contraction hierarchies.
+- Live traffic from map-matched pings aggregated in streams; ETA via ML.
+</Takeaways>

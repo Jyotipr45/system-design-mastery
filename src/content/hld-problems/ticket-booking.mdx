@@ -1,0 +1,55 @@
+<Callout type="tldr">
+Ticket booking at scale (BookMyShow, Ticketmaster) is dominated by **contention**: thousands of people want the **same seats at the same second** when a blockbuster opens. Design: **seat holds with TTL** (Redis or conditional DB updates), **all-or-nothing** multi-seat holds, a **virtual waiting room** to admit users at a controlled rate, **idempotent payments** with the hold id, and **reconciliation** for late payments. Browsing and seat maps are served from caches.
+</Callout>
+
+## 1. Requirements
+
+- Search movies/events, see shows and seat maps, select seats, hold them while paying (~5 to 10 min), confirm, get tickets; cancellations.
+- Normal: 1K bookings/s; blockbuster opening: 1M users in the first minutes for a few thousand seats.
+- **Never double-sell a seat.** Seat map freshness within seconds.
+
+## 2. Architecture
+
+<Flow title="Booking with a waiting room" height={400}
+  nodes={[
+    { id: 'u', label: 'Users', kind: 'user', x: 70, y: 200 },
+    { id: 'wr', label: 'Waiting room', kind: 'gateway', x: 250, y: 200, sub: 'admit N/sec, tokens' },
+    { id: 'cat', label: 'Catalogue / seat map', kind: 'cache', x: 460, y: 60, sub: 'cached reads' },
+    { id: 'bk', label: 'Booking service', kind: 'service', x: 460, y: 200 },
+    { id: 'hold', label: 'Seat holds', kind: 'cache', x: 700, y: 120, sub: 'Redis SET NX PX per seat' },
+    { id: 'db', label: 'Bookings DB', kind: 'db', x: 700, y: 280, sub: 'source of truth' },
+    { id: 'pay', label: 'Payment', kind: 'external', x: 460, y: 340 },
+  ]}
+  edges={['u-wr', 'wr-cat', 'wr-bk', 'bk-hold', 'bk-db', 'bk-pay']}
+  scenarios={[
+    { name: 'Normal booking', steps: ['wr>cat: Seat maps come from a cache refreshed from hold/booking state every few seconds.', 'wr>bk: User selects A1, A2.', 'bk>hold: Hold BOTH seats atomically (Lua: all NX or none) with a 7 min TTL, value = holdId.', 'bk>pay: Charge with idempotency key = holdId.', 'bk>db: Confirm: conditional insert of bookings (unique show_id + seat_id). Release holds.'] },
+    { name: 'Blockbuster opening', steps: ['u>wr: 1M users arrive at 10:00. The waiting room queues them (random or FIFO position) and admits, say, 2,000 per second with a signed token.', 'wr>bk: Only admitted users can call booking APIs: the backend sees a steady, sized load instead of a spike.'] },
+  ]}
+/>
+
+## 3. Preventing double booking
+
+| Layer | Mechanism |
+|---|---|
+| Hold | Redis `SET seat:{show}:{seat} holdId NX PX 420000` for each seat inside one Lua script (all or nothing) |
+| Confirm | DB `UNIQUE(show_id, seat_id)` on bookings, or `UPDATE show_seats SET status='BOOKED' WHERE status='HELD' AND hold_id=?` and check row counts |
+| Payment | idempotency key = hold id; webhook handling idempotent |
+| Late payment (after hold expiry) | if seats still free: confirm; else auto-refund and apologise |
+
+<Callout type="think">
+Two separate problems: **correctness** (no double sale), solved by atomic holds + DB constraints, and **load** (a million users in a minute), solved by admission control (waiting room), caching read paths, and keeping the critical section tiny. Don't confuse the two in the interview.
+</Callout>
+
+<Deep title="Why not just lock in the database?" level="Advanced" open>
+You can (`SELECT ... FOR UPDATE` on seat rows), and for moderate traffic it's the simplest correct design. At flash-sale scale, holding DB row locks during user think-time or payment is impossible, so short-lived holds move to Redis (fast, TTL built in) while the DB remains the final arbiter at confirm time with a unique constraint. The in-process version is the [movie booking LLD](/m/lld/movie-ticket-booking).
+</Deep>
+
+<Deep title="Fairness and bots" level="Advanced">
+Waiting rooms randomise or timestamp entry, issue signed admission tokens, and rate-limit per account/device. Add CAPTCHA/bot detection, per-user ticket limits, and verified-fan presale codes for high-demand events.
+</Deep>
+
+<Takeaways>
+- Contention is the problem: holds with TTL, all-or-nothing, DB unique constraint.
+- Waiting room converts a spike into a controlled flow.
+- Idempotent payments; refund if a late payment loses its seats.
+</Takeaways>
