@@ -40,7 +40,7 @@ Designing a distributed key-value store (Dynamo, Cassandra, Riak) combines most 
 | Storage engine | commit log + memtable + SSTables + Bloom filters + compaction | [Indexing](/m/hld-concepts/database-indexing) |
 
 <Deep title="Conflict resolution: vector clocks vs last-write-wins" level="Advanced" open>
-**Vector clock:** a map {node → counter} attached to each value. If clock X ≥ Y in every entry, X supersedes Y; if neither dominates, the writes were **concurrent** and both versions (siblings) are returned to the client to merge (Amazon's cart unions items). **Last-write-wins (Cassandra):** each write carries a timestamp; the highest wins. Simple, but concurrent writes silently lose data and clock skew matters. CRDTs are a third option for specific data types.
+**Vector clock:** a map of node → counter attached to each value. If clock X ≥ Y in every entry, X supersedes Y; if neither dominates, the writes were **concurrent** and both versions (siblings) are returned to the client to merge (Amazon's cart unions items). **Last-write-wins (Cassandra):** each write carries a timestamp; the highest wins. Simple, but concurrent writes silently lose data and clock skew matters. CRDTs are a third option for specific data types.
 </Deep>
 
 <Deep title="Write and read path on one node (LSM)" level="Advanced">
