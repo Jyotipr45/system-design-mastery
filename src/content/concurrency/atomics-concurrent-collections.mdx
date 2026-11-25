@@ -1,0 +1,95 @@
+<Callout type="tldr">
+The `java.util.concurrent` package gives you thread-safe building blocks so you rarely need raw locks: **atomics** (`AtomicInteger`, `AtomicReference`, `LongAdder`) use hardware **compare-and-swap** for lock-free updates; **concurrent collections** (`ConcurrentHashMap`, `CopyOnWriteArrayList`, `BlockingQueue`, `ConcurrentSkipListMap`) handle internal locking for you and offer atomic compound operations like `merge` and `computeIfAbsent`.
+</Callout>
+
+<Callout type="analogy">
+CAS is like editing a shared document with "only save if nobody changed it since I opened it". If someone did, you reload and try again. No one ever locks the document, yet nobody's changes are lost.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Before writing `synchronized`, ask: **"Is there a concurrent class that already does this atomically?"**
+- A counter or ID generator → `AtomicInteger` / `AtomicLong` (or `LongAdder` for high contention metrics).
+- A shared map → `ConcurrentHashMap` with `merge` / `compute` / `computeIfAbsent`.
+- Listeners → `CopyOnWriteArrayList`.
+- Work handed between threads → `BlockingQueue`.
+- Sorted, concurrent → `ConcurrentSkipListMap` (great for order books and schedulers).
+</Callout>
+
+<JavaFile path="concurrency/atomics/Demo.java" />
+
+## Compare-and-swap step by step
+
+<Sequence title="Two buyers, one CAS"
+  participants={['Buyer 1', 'AtomicReference', 'Buyer 2']}
+  messages={[
+    'Buyer 1>AtomicReference: get() -> available=1 | snapshot',
+    'Buyer 2>AtomicReference: get() -> available=1 | same snapshot',
+    'Buyer 1>AtomicReference: compareAndSet(snap, available=0) | still equals snap',
+    'AtomicReference-->Buyer 1: true | Buyer 1 wins',
+    'Buyer 2>AtomicReference: compareAndSet(snap, available=0) | value changed!',
+    'AtomicReference-->Buyer 2: false | retry loop',
+    'Buyer 2>AtomicReference: get() -> available=0',
+    'note Buyer 2: sold out, give up',
+  ]}
+/>
+
+## The check-then-act trap
+
+```java
+// title: BAD looks thread-safe, is not
+if (!map.containsKey(key)) {        // two threads both see "absent"
+    map.put(key, expensiveCreate()); // both create, one overwrites the other
+}
+```
+
+```java
+// title: GOOD one atomic operation
+map.computeIfAbsent(key, k -> expensiveCreate());
+map.merge(word, 1, Integer::sum);
+```
+
+Even with a `ConcurrentHashMap`, **sequences** of calls are not atomic. Use the single compound methods.
+
+## Picking a collection
+
+| Need | Use | Notes |
+|---|---|---|
+| Map, many threads | `ConcurrentHashMap` | No null keys/values. Atomic `compute*`, `merge` |
+| Sorted map/set, concurrent | `ConcurrentSkipListMap/Set` | O(log n), lock-free |
+| List, rare writes, many reads | `CopyOnWriteArrayList` | Every write copies the array |
+| FIFO handoff with blocking | `ArrayBlockingQueue`, `LinkedBlockingQueue` | Bounded = backpressure |
+| Delayed tasks | `DelayQueue` | Elements become available after a delay |
+| Priority with blocking | `PriorityBlockingQueue` | Unbounded |
+| Non-blocking FIFO | `ConcurrentLinkedQueue` | Lock-free |
+
+<Callout type="warn">
+`Collections.synchronizedMap(map)` locks the whole map for every operation and still requires manual locking while iterating. `Hashtable` is legacy. Prefer `ConcurrentHashMap`.
+</Callout>
+
+<Deep title="How ConcurrentHashMap works (Java 8+)" level="Advanced">
+
+It is an array of bins. Reads are lock-free (volatile reads). Writes to an empty bin use CAS; writes to a non-empty bin lock only that bin's head node (`synchronized` on the node). Bins with many collisions turn into red-black trees. Resizing is done cooperatively by multiple threads. Result: writes to different bins never block each other. `size()` is an estimate under concurrent updates (it uses a `LongAdder`-like counter).
+</Deep>
+
+<Deep title="ABA problem" level="Advanced">
+
+CAS checks "is the value still A?". If it changed A → B → A in between, CAS succeeds even though the state changed. It matters for lock-free stacks and pools. Fix: `AtomicStampedReference` (value + version stamp), or use immutable snapshots with unique identity (a new object each time, as in the demo's `Inventory` record).
+</Deep>
+
+## Interview questions
+
+<QA q="AtomicLong vs LongAdder?">
+`AtomicLong` is a single CAS cell; under heavy contention threads retry a lot. `LongAdder` spreads updates over several cells and sums on read, so writes scale better but reads are slower and not a precise snapshot. Use LongAdder for metrics/counters, AtomicLong for IDs and sequences.
+</QA>
+<QA q="Why does ConcurrentHashMap not allow null?">
+Because `get(key) == null` would be ambiguous (absent or mapped to null), and with concurrency you cannot safely follow up with `containsKey` to disambiguate.
+</QA>
+
+<Takeaways>
+- Prefer concurrent library classes over hand-rolled locking.
+- CAS = optimistic, lock-free updates with retry.
+- Use compound atomic methods; check-then-act is a race.
+- Choose collections by access pattern.
+</Takeaways>

@@ -1,0 +1,114 @@
+<Callout type="tldr">
+A **thread** is an independent path of execution inside your program. Threads share the same heap, which is fast but dangerous: when two threads read and write the same data without coordination you get **race conditions** (lost updates) and **visibility** bugs (one thread never sees another's write). The Java Memory Model defines when writes become visible, through **happens-before** rules created by `synchronized`, `volatile`, locks and thread start/join.
+</Callout>
+
+<Callout type="analogy">
+Two cashiers sharing one cash drawer and one notebook of the running total. Each reads the total, adds their sale in their head, and writes the new total. If both read 500 at the same time, both write their own number, and one sale disappears from the books. That is a race condition.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+In every LLD problem ask: **"Which objects are shared between concurrent users, and which operations on them are read-modify-write?"** Parking spot allocation, seat booking, wallet balance, inventory count, rate limiter counters. Those exact operations need protection. Objects confined to one request (a DTO, a local list) need none.
+</Callout>
+
+## Watch a race condition happen
+
+<RaceConditionSim />
+
+`counter++` looks like one operation but is three: **read**, **add**, **write**. Another thread can run between any of them.
+
+<JavaFile path="concurrency/basics/Demo.java" />
+
+## The three problems of shared memory
+
+| Problem | What goes wrong | Fix |
+|---|---|---|
+| **Atomicity** | Read-modify-write interleaves, updates are lost | `synchronized`, locks, atomics |
+| **Visibility** | A thread keeps reading a stale cached value | `volatile`, `synchronized`, locks, atomics |
+| **Ordering** | Compiler/CPU reorder instructions; another thread sees a half-built object | happens-before via the above, final fields, safe publication |
+
+## Thread lifecycle
+
+<StateMachine title="Java thread states" height={300}
+  states={[
+    { id: 'NEW', x: 90, y: 150, initial: true },
+    { id: 'RUNNABLE', x: 330, y: 150 },
+    { id: 'BLOCKED', x: 560, y: 50 },
+    { id: 'WAITING', x: 600, y: 150, label: 'WAITING / TIMED' },
+    { id: 'TERMINATED', x: 820, y: 250, final: true },
+  ]}
+  transitions={[
+    'NEW>RUNNABLE: start()',
+    'RUNNABLE>BLOCKED: wait for monitor',
+    'BLOCKED>RUNNABLE: lock acquired',
+    'RUNNABLE>WAITING: sleep / wait / join',
+    'WAITING>RUNNABLE: notify / timeout',
+    'RUNNABLE>TERMINATED: run() ends',
+  ]}
+/>
+
+## Creating threads
+
+```java
+// 1. Runnable lambda (preferred over extending Thread)
+Thread t = new Thread(() -> doWork(), "worker-1");
+t.start();      // NOT t.run(): run() executes on the current thread
+
+// 2. In real code: use an ExecutorService (see the Executors lesson)
+ExecutorService pool = Executors.newFixedThreadPool(4);
+pool.submit(() -> doWork());
+```
+
+<Callout type="warn">
+Calling `run()` instead of `start()` is a classic interview trap: no new thread is created. Also, never extend `Thread` just to run a task; implement `Runnable` or `Callable` (composition over inheritance).
+</Callout>
+
+## volatile vs synchronized
+
+- `volatile` guarantees **visibility** and ordering for a single variable: perfect for flags like `running` or a reference that is replaced wholesale.
+- `volatile` does **not** make `count++` atomic.
+- `synchronized` gives **both** mutual exclusion and visibility for everything inside the block.
+
+<Deep title="Happens-before, precisely" level="Advanced">
+
+If action A **happens-before** B, then B sees all effects of A. The key rules:
+- **Program order:** within one thread, each action happens-before later ones.
+- **Monitor lock:** an unlock happens-before every later lock of the same monitor.
+- **Volatile:** a write to a volatile field happens-before every later read of it.
+- **Thread start:** `t.start()` happens-before any action in `t`.
+- **Thread join:** all actions in `t` happen-before `t.join()` returns.
+- **Transitivity:** if A hb B and B hb C, then A hb C.
+
+Without a happens-before edge, the JVM is allowed to show another thread stale or reordered values. That is why "it works on my machine" concurrency code fails in production.
+</Deep>
+
+<Deep title="Safe publication and double-checked locking" level="Advanced">
+
+Publishing an object (making it visible to other threads) safely requires: storing it in a `volatile` field, a `final` field, a field guarded by a lock, or a concurrent collection, or initialising it in a static initializer. The broken double-checked locking Singleton (without `volatile`) can expose a partially constructed object, because the reference assignment can be reordered before constructor writes. See [Singleton](/m/patterns/singleton).
+</Deep>
+
+<Deep title="Thread confinement: the best lock is no sharing" level="Intermediate">
+
+If data is only ever touched by one thread, it needs no synchronization: local variables, request-scoped objects, `ThreadLocal` (use carefully, and always clean up in thread pools), and the single-writer principle (one thread owns a structure, others send it messages through a queue). Many high performance systems (LMAX Disruptor, Redis's main loop, Node.js) are built this way.
+</Deep>
+
+## Interview questions
+
+<QA q="What is a race condition? Give an example from an LLD problem.">
+When correctness depends on the timing of threads. Two users booking the same seat: both check "is free?" (yes), both write "booked". Fix: make check-and-book atomic with a per-seat lock or a compare-and-set.
+</QA>
+<QA q="Does volatile make count++ thread-safe?">
+No. It makes each read and write visible, but the read-add-write sequence can still interleave. Use `AtomicInteger.incrementAndGet()` or a lock.
+</QA>
+<QA q="How do you stop a thread?">
+Cooperatively: interrupt it, and have the thread check `isInterrupted()` or handle `InterruptedException` (restoring the flag). `Thread.stop()` is deprecated because it can leave objects in inconsistent states.
+</QA>
+
+<Takeaways>
+- Shared mutable state + concurrency = races and visibility bugs.
+- `count++` is three steps.
+- Atomicity, visibility, ordering are the three problems.
+- `volatile` for flags, locks/atomics for compound updates.
+- Prefer not sharing at all (confinement, immutability).
+</Takeaways>

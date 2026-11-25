@@ -1,0 +1,97 @@
+<Callout type="tldr">
+`synchronized` is Java's built-in lock: simple and safe for most cases. `ReentrantLock` adds **tryLock with timeouts, fairness, interruptible waits and multiple conditions**. `ReadWriteLock` allows many readers or one writer. In LLD, the most important skill is choosing the **lock granularity**: lock one seat, one spot or one account, never the whole system.
+</Callout>
+
+<Callout type="analogy">
+A single key for the whole office building (global lock) means everyone queues at the door. A key per room (per-key lock) lets people work in parallel unless they need the same room. A library reading room (read-write lock) lets many people read a book at once, but only one person may edit the catalogue, and nobody reads while it is being edited.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+1. **What is the smallest piece of data whose invariant must be protected?** (One seat's status, one account's balance.) Lock exactly that.
+2. **Is the critical section short?** Never do I/O, network calls or sleeps while holding a lock.
+3. **Do I ever hold two locks?** Then define a global order to avoid deadlock.
+4. **Is it read-heavy?** Consider a read-write lock or an immutable snapshot swapped atomically.
+</Callout>
+
+<JavaFile path="concurrency/locks/Demo.java" />
+
+## Comparison
+
+| | `synchronized` | `ReentrantLock` | `ReadWriteLock` | `StampedLock` |
+|---|---|---|---|---|
+| Ease | easiest, auto-released | must unlock in `finally` | must unlock in `finally` | complex |
+| tryLock / timeout | no | yes | yes | yes |
+| Fairness option | no | yes | yes | no |
+| Interruptible wait | no | `lockInterruptibly()` | yes | yes |
+| Multiple conditions | one (wait/notify) | many `Condition`s | yes | no |
+| Concurrent readers | no | no | yes | yes, plus optimistic reads |
+| Reentrant | yes | yes | yes | **no** |
+
+## Lock granularity, visualised
+
+<Flow title="Global lock vs per-seat locks" height={300}
+  nodes={[
+    { id: 'u1', label: 'User A', kind: 'user', x: 90, y: 60 },
+    { id: 'u2', label: 'User B', kind: 'user', x: 90, y: 150 },
+    { id: 'u3', label: 'User C', kind: 'user', x: 90, y: 240 },
+    { id: 'g', label: 'Global lock', kind: 'lock', x: 380, y: 150, sub: 'everyone waits' },
+    { id: 's1', label: 'Seat A1 lock', kind: 'lock', x: 700, y: 60 },
+    { id: 's2', label: 'Seat B4 lock', kind: 'lock', x: 700, y: 150 },
+    { id: 's3', label: 'Seat C9 lock', kind: 'lock', x: 700, y: 240 },
+  ]}
+  edges={['u1-g', 'u2-g', 'u3-g', 'u1~s1', 'u2~s2', 'u3~s3']}
+  scenarios={[
+    { name: 'Global lock', steps: ['u1>g: A takes the global lock to book A1.', 'u2>g: B wants a DIFFERENT seat but must wait.', 'u3>g: C waits too. Throughput = 1 booking at a time.'] },
+    { name: 'Per-seat locks', steps: ['u1>s1: A locks only seat A1.', 'u2>s2: B locks B4 at the same time. No waiting.', 'u3>s3: C books C9 in parallel. Only users fighting for the SAME seat wait.'] },
+  ]}
+/>
+
+## Always use this template
+
+```java
+lock.lock();
+try {
+    // critical section: keep it short, no I/O
+} finally {
+    lock.unlock();      // runs even if an exception is thrown
+}
+```
+
+<Callout type="warn" title="Common lock bugs">
+- Forgetting `unlock()` in `finally`: the lock is held forever after an exception.
+- Locking on a **mutable field** or a `String` literal / boxed Integer (shared JVM-wide!). Lock on a private final object.
+- `synchronized` on different objects in different methods guarding the same data: no mutual exclusion at all.
+- Calling `wait()` with `if` instead of `while`: spurious wakeups break invariants.
+- Holding a lock while calling out to unknown code (listeners, callbacks): invites deadlock.
+</Callout>
+
+<Deep title="Per-key locks without memory leaks" level="Advanced">
+
+`ConcurrentHashMap<String, ReentrantLock>` grows forever if keys are unbounded (user ids, order ids). Options: **lock striping** (a fixed array of N locks, pick `locks[hash(key) % N]`, Guava's `Striped`), removing idle locks with reference counting, or using the object itself (`synchronized (seat)`) when you already hold a canonical object per key. For distributed systems, see [Distributed Locks](/m/hld-concepts/distributed-locks).
+</Deep>
+
+<Deep title="Optimistic vs pessimistic concurrency" level="Advanced">
+
+Locks are **pessimistic**: assume conflict, block others. **Optimistic** approaches let everyone proceed and detect conflicts at commit: CAS loops (`AtomicReference.compareAndSet`), version columns in databases (`UPDATE ... WHERE version = 7`), `StampedLock.tryOptimisticRead()`. Optimistic wins when conflicts are rare (most seats are not contested); pessimistic wins when conflicts are common (a flash sale on one item).
+</Deep>
+
+## Interview questions
+
+<QA q="What does reentrant mean?">
+A thread that already holds the lock can acquire it again without deadlocking itself (a hold count is kept). Needed when a synchronized method calls another synchronized method on the same object.
+</QA>
+<QA q="When would you use tryLock?">
+When waiting indefinitely is worse than failing: seat booking ("try again"), deadlock avoidance (back off and retry), or bounded latency requirements.
+</QA>
+<QA q="Is a fair lock better?">
+Fair locks prevent starvation but have much lower throughput. Use them only when starvation is a real risk.
+</QA>
+
+<Takeaways>
+- `synchronized` by default; `ReentrantLock` for timeouts, fairness, conditions.
+- Lock the smallest thing that protects the invariant.
+- Unlock in `finally`, wait in `while`, never do I/O under a lock.
+- Consider optimistic CAS when conflicts are rare.
+</Takeaways>

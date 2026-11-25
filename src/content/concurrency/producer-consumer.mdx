@@ -1,0 +1,93 @@
+<Callout type="tldr">
+**Producer-consumer**: some threads create work, others process it, and a **bounded buffer** sits between them. The buffer smooths bursts and gives **backpressure** (producers block when it is full). Know it three ways: `wait/notify`, semaphores, and `BlockingQueue` (what you actually use). Also know the classic hazards: **deadlock**, **livelock** and **starvation**, and how to prevent each.
+</Callout>
+
+<Callout type="analogy">
+A sushi conveyor belt: the chef (producer) places plates, diners (consumers) take them. If the belt is full, the chef waits. If it is empty, diners wait. Nobody talks to each other directly, the belt coordinates them. Kafka is this idea at data-centre scale.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Can the work be done later or elsewhere? Do producer and consumer run at different speeds?"** If yes, put a queue in between. Then ask: **"How big may the queue get, and what happens when it is full?"** An unbounded queue just moves the out-of-memory crash to later.
+</Callout>
+
+<JavaFile path="concurrency/producerconsumer/Demo.java" />
+
+<Flow title="Bounded buffer with backpressure" height={280}
+  nodes={[
+    { id: 'p1', label: 'Producer 1', kind: 'worker', x: 110, y: 80 },
+    { id: 'p2', label: 'Producer 2', kind: 'worker', x: 110, y: 200 },
+    { id: 'q', label: 'BlockingQueue', kind: 'queue', x: 460, y: 140, sub: 'capacity 5' },
+    { id: 'c1', label: 'Consumer 1', kind: 'cpu', x: 810, y: 80 },
+    { id: 'c2', label: 'Consumer 2', kind: 'cpu', x: 810, y: 200 },
+  ]}
+  edges={['p1-q:put()', 'p2-q:put()', 'q-c1:take()', 'q-c2:take()']}
+  scenarios={[{ name: 'Flow', steps: [
+    'p1>q: Producers put jobs. put() blocks if the queue is full: automatic backpressure.',
+    'p2>q: Many producers can share one queue safely.',
+    'q>c1: take() blocks while empty; consumers sleep instead of spinning.',
+    'q>c2: Add consumers to increase throughput. To stop them, send one poison pill per consumer.',
+  ] }]}
+/>
+
+## Concurrency hazards
+
+<Cards>
+<Card title="Deadlock" icon="🔒">
+Threads wait for each other forever. Needs all four Coffman conditions: mutual exclusion, hold and wait, no preemption, **circular wait**. Break circular wait with a **global lock order** (lock lower account id first) or use `tryLock` with timeout and back off.
+</Card>
+<Card title="Livelock" icon="🔁">
+Threads keep reacting to each other and retrying, but make no progress (two people stepping aside in a corridor in sync). Fix: randomised backoff (jitter).
+</Card>
+<Card title="Starvation" icon="🥀">
+A thread never gets the resource because others always win (unfair locks, low priority). Fix: fair locks, bounded waiting, avoid long critical sections.
+</Card>
+<Card title="Priority inversion" icon="⚖️">
+A high priority thread waits on a lock held by a low priority one that cannot run. Mostly a real-time OS concern; mention it if asked.
+</Card>
+</Cards>
+
+<Sequence title="How a deadlock forms"
+  participants={['Thread X', 'Account 1 lock', 'Account 2 lock', 'Thread Y']}
+  messages={[
+    'Thread X>Account 1 lock: lock() | transfer 1 -> 2',
+    'Thread Y>Account 2 lock: lock() | transfer 2 -> 1',
+    'Thread X>Account 2 lock: lock()... waits for Y',
+    'Thread Y>Account 1 lock: lock()... waits for X',
+    'note Thread X: circular wait: stuck forever',
+    'note Thread Y: FIX: both lock account 1 first (lower id)',
+  ]}
+/>
+
+<Deep title="Other classic synchronization problems" level="Advanced">
+
+- **Readers-writers:** many readers or one writer → `ReadWriteLock`.
+- **Dining philosophers:** 5 philosophers, 5 forks, deadlock if everyone picks the left fork → resource ordering, or a waiter (semaphore of 4).
+- **Sleeping barber:** bounded waiting room → `BlockingQueue` with capacity.
+- **Print odd/even with two threads / print in order:** classic interview puzzles solved with a shared lock + condition (or semaphores) and a turn variable.
+- **Rate limiting threads:** `Semaphore` with N permits caps concurrency to a downstream.
+
+Useful synchronizers: `CountDownLatch` (wait for N events, one-shot), `CyclicBarrier` (N threads meet repeatedly), `Semaphore` (N permits), `Phaser` (dynamic phases), `Exchanger` (swap between two threads).
+</Deep>
+
+<Deep title="From in-process queues to distributed queues" level="Intermediate">
+
+The same pattern scales out: replace `BlockingQueue` with Kafka, RabbitMQ or SQS. New problems appear: messages can be redelivered (make consumers idempotent), ordering only within a partition, and consumers can crash mid-message (ack after processing). See [Message Queues and Kafka](/m/hld-concepts/message-queues-kafka).
+</Deep>
+
+## Interview questions
+
+<QA q="Implement a bounded blocking queue.">
+Use a lock with two conditions (`notFull`, `notEmpty`) or `synchronized` with `wait/notifyAll`. In `put`, wait while full, add, signal notEmpty. In `take`, wait while empty, remove, signal notFull. Always wait in a `while` loop.
+</QA>
+<QA q="How do you detect a deadlock in production?">
+Take a thread dump (`jstack`, or `kill -3`); the JVM reports "Found one Java-level deadlock" with the lock cycle. `ThreadMXBean.findDeadlockedThreads()` can detect it programmatically.
+</QA>
+
+<Takeaways>
+- A bounded queue decouples producers and consumers and gives backpressure.
+- Use `BlockingQueue`; know wait/notify and semaphores for interviews.
+- Prevent deadlock with lock ordering or tryLock with timeouts.
+- Livelock: add jitter. Starvation: fairness and short critical sections.
+</Takeaways>

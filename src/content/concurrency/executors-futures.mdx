@@ -1,0 +1,90 @@
+<Callout type="tldr">
+Do not create threads by hand in real code. Use an **ExecutorService** (a thread pool) that reuses threads and queues tasks. Configure it with a **bounded queue** and a **rejection policy** so it cannot run out of memory. Use `Future` to get results later and `CompletableFuture` to run independent calls in parallel and compose them with timeouts and fallbacks.
+</Callout>
+
+<Callout type="analogy">
+A restaurant does not hire a new cook for each order and fire them afterwards (`new Thread` per task). It has a fixed kitchen staff (the pool) and an order rail (the queue). If the rail is full, the host stops seating people (rejection / backpressure) rather than piling tickets on the floor.
+</Callout>
+
+## How to think about it
+
+<Callout type="think">
+For any async work ask: **"Is it CPU-bound or I/O-bound? How many tasks can pile up? What happens when we are overloaded?"**
+- **CPU-bound** pool size ≈ number of cores.
+- **I/O-bound** pool size ≈ cores × (1 + wait time / compute time), or use virtual threads (Java 21+).
+- Always **bound the queue** and choose what happens when full.
+</Callout>
+
+<JavaFile path="concurrency/executors/Demo.java" />
+
+## Anatomy of ThreadPoolExecutor
+
+<Flow title="How a task flows through a pool" height={300}
+  nodes={[
+    { id: 'c', label: 'submit(task)', kind: 'client', x: 100, y: 150 },
+    { id: 'core', label: 'Core threads', kind: 'cpu', x: 340, y: 60, sub: 'corePoolSize=4' },
+    { id: 'q', label: 'Work queue', kind: 'queue', x: 340, y: 150, sub: 'bounded 100' },
+    { id: 'max', label: 'Extra threads', kind: 'cpu', x: 340, y: 240, sub: 'up to max=8' },
+    { id: 'rej', label: 'Rejection policy', kind: 'gateway', x: 650, y: 240, sub: 'CallerRuns' },
+    { id: 'w', label: 'Execute', kind: 'worker', x: 650, y: 100 },
+  ]}
+  edges={['c-core', 'c-q', 'c-max', 'max-rej', 'core-w', 'q-w', 'max-w']}
+  scenarios={[{ name: 'Submission rules', steps: [
+    'c>core: 1. Fewer than corePoolSize threads running? Start a new core thread.',
+    'c>q: 2. Core threads busy? Put the task in the queue.',
+    'c>max: 3. Queue FULL? Start extra threads up to maxPoolSize.',
+    'max>rej: 4. At max threads and queue full? Rejection policy decides.',
+    'q>w: Idle workers keep taking tasks from the queue.',
+  ] }]}
+/>
+
+<Callout type="warn" title="Executors.newFixedThreadPool hides an unbounded queue">
+`newFixedThreadPool` and `newSingleThreadExecutor` use an **unbounded** `LinkedBlockingQueue`. Under overload, tasks pile up until OutOfMemoryError. `newCachedThreadPool` creates **unbounded threads**. For production, build a `ThreadPoolExecutor` with explicit limits.
+</Callout>
+
+## Rejection policies
+
+| Policy | Behaviour | When |
+|---|---|---|
+| `AbortPolicy` (default) | throws `RejectedExecutionException` | caller can handle/reply 503 |
+| `CallerRunsPolicy` | the submitting thread runs the task | natural backpressure, slows producers |
+| `DiscardPolicy` | silently drops | metrics or best-effort only |
+| `DiscardOldestPolicy` | drops the oldest queued task | freshest data matters most |
+
+## CompletableFuture cheat sheet
+
+| Method | Use |
+|---|---|
+| `supplyAsync(fn, executor)` | start async work (always pass your executor) |
+| `thenApply` | transform the result |
+| `thenCompose` | chain another async call (flatMap) |
+| `thenCombine` | combine two independent futures |
+| `allOf` / `anyOf` | wait for all / first |
+| `exceptionally` / `handle` | fallback on error |
+| `orTimeout` / `completeOnTimeout` | fail or default after a timeout |
+
+<Deep title="Sizing pools: Little's Law" level="Advanced">
+
+Concurrency needed = throughput × latency. If you must handle 200 requests/second and each spends 50 ms waiting on a downstream call, you need about 200 × 0.05 = 10 concurrent workers just for that. Add headroom, measure, and remember that each pool is also a **bulkhead**: separate pools for separate downstreams stop one slow dependency from exhausting all threads (see [Fault Tolerance](/m/hld-concepts/fault-tolerance)).
+</Deep>
+
+<Deep title="Virtual threads (Java 21+)" level="Advanced">
+
+Virtual threads are cheap JVM-managed threads (millions possible). Blocking I/O parks the virtual thread without blocking an OS thread. For I/O-heavy services, `Executors.newVirtualThreadPerTaskExecutor()` lets you write simple blocking code with massive concurrency. Caveats: avoid long `synchronized` blocks around I/O (pinning in early versions), and still limit concurrency to downstreams with semaphores.
+</Deep>
+
+## Interview questions
+
+<QA q="submit() vs execute()?">
+`execute(Runnable)` returns nothing and exceptions go to the thread's uncaught handler. `submit` returns a `Future`; exceptions are captured and rethrown from `get()`, so they are easy to miss if you never call `get()`.
+</QA>
+<QA q="How do you shut down a pool gracefully?">
+`shutdown()` (stop accepting), `awaitTermination(timeout)`, then `shutdownNow()` (interrupt running tasks) if it does not finish. Tasks should respond to interruption.
+</QA>
+
+<Takeaways>
+- Use pools, not raw threads.
+- Bound the queue and pick a rejection policy.
+- Size CPU pools by cores, I/O pools by wait ratio (or use virtual threads).
+- CompletableFuture for parallel calls with timeouts and fallbacks.
+</Takeaways>
