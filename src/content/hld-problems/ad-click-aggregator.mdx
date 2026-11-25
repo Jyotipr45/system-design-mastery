@@ -1,0 +1,51 @@
+<Callout type="tldr">
+An ad click aggregator counts **billions of click events** per day into per-ad, per-minute aggregates for **billing** (must be accurate) and **real-time dashboards** (must be fresh). Pipeline: click → redirect service logs event → **Kafka** → **stream aggregation** (Flink) with **event-time tumbling windows + watermarks** → aggregated store (OLAP) → queries. Accuracy via **exactly-once checkpoints**, **dedup by click id**, fraud filtering, and **batch reconciliation** from raw events.
+</Callout>
+
+## 1. Requirements
+
+- Count clicks per ad per minute (and by country, device); query last N minutes/hours/days.
+- 10B clicks/day ≈ **115K/s** (peak 500K/s); results within ~1 minute; billing-grade accuracy; handle late events.
+
+## 2. Architecture
+
+<Flow title="Click pipeline" height={380}
+  nodes={[
+    { id: 'u', label: 'User clicks ad', kind: 'user', x: 70, y: 180 },
+    { id: 'rd', label: 'Click / redirect svc', kind: 'service', x: 250, y: 180, sub: 'logs, 302 to advertiser' },
+    { id: 'k', label: 'Kafka raw clicks', kind: 'stream', x: 440, y: 180, sub: 'key = ad_id' },
+    { id: 'f', label: 'Flink aggregator', kind: 'worker', x: 640, y: 100, sub: '1-min windows, dedup' },
+    { id: 'olap', label: 'OLAP store', kind: 'db', x: 860, y: 100, sub: 'ClickHouse / Druid / Pinot' },
+    { id: 'raw', label: 'Raw archive', kind: 'storage', x: 640, y: 300, sub: 'S3 Parquet' },
+    { id: 'batch', label: 'Daily batch', kind: 'cpu', x: 860, y: 300, sub: 'Spark reconciliation' },
+  ]}
+  edges={['u-rd', 'rd-k', 'k-f', 'f-olap', 'k-raw', 'raw-batch', 'batch-olap:corrections']}
+  scenarios={[{ name: 'Count a click', steps: [
+    'u>rd: The ad link points to our redirect service with a signed click id; it records the event and 302-redirects the user (fast).',
+    'rd>k: Publish {clickId, adId, ts, ip, device} to Kafka, keyed by adId for locality.',
+    'k>f: Flink dedups by clickId (state with TTL), filters bots, assigns event-time 1-minute tumbling windows, waits for the watermark (e.g. 30 s lateness).',
+    'f>olap: Emits (adId, minute, count) with exactly-once semantics (checkpoint + transactional/idempotent sink upserts).',
+    'k>raw: Raw events also land in S3 for audit.',
+    'raw>batch: A daily batch recomputes exact counts and corrects any drift: the numbers advertisers are billed on.',
+  ] }]}
+/>
+
+## 3. Deep dives
+
+<Deep title="Exactly-once counting" level="Advanced" open>
+Duplicates come from client retries, producer retries and consumer replays. Defences in layers: idempotent Kafka producer; **dedup by click id** in the aggregator (keyed state with TTL); Flink **checkpoints** restore operator state and Kafka offsets consistently; the sink writes **idempotently** (upsert by `(adId, minute)` with the full count, not increments) or transactionally. See [Exactly-once](/m/deep-dive/exactly-once).
+</Deep>
+
+<Deep title="Late and out-of-order events" level="Advanced">
+Use **event time** (when the click happened), not processing time. Watermarks allow a lateness bound (say 1 minute); later events go to a side output and are fixed by the batch reconciliation. Billing reads the reconciled numbers; dashboards read the streaming ones.
+</Deep>
+
+<Deep title="Hot ads" level="Advanced">
+A Super Bowl ad can receive a huge share of clicks, overloading the partition for its key. Pre-aggregate in two stages: key by `(adId, random 0..N)` for partial counts, then by adId for the final sum (local/global aggregation).
+</Deep>
+
+<Takeaways>
+- Kafka → stream aggregation with event-time windows → OLAP store.
+- Dedup by click id + checkpoints + idempotent sinks = effectively exactly once.
+- Batch reconciliation from raw data for billing accuracy (Lambda-style).
+</Takeaways>

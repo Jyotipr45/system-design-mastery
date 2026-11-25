@@ -1,0 +1,55 @@
+<Callout type="tldr">
+A centralised logging system collects logs from thousands of services, makes them **searchable within seconds**, and keeps them cheaply for months. Pipeline: **agents** on each host (Fluent Bit, Filebeat) → **buffer** (Kafka) → **processors** (parse, enrich, redact PII, sample) → **index** for recent logs (Elasticsearch/OpenSearch or label-indexed Loki) → **cheap object storage** for long retention. Correlate everything with **trace ids**.
+</Callout>
+
+## 1. Requirements
+
+- Ingest 1M log lines/s (peaks 3x), ~500 bytes each ≈ 500 MB/s ≈ 43 TB/day raw.
+- Search by service, level, trace id, free text within ~10 s of emission; dashboards and alerts.
+- Retention: 7 days hot (searchable), 90 days warm, 1 year archive (compliance).
+- Must never slow down or crash the producing services.
+
+## 2. Architecture
+
+<Flow title="Log pipeline" height={360}
+  nodes={[
+    { id: 'svc', label: 'Services', kind: 'service', x: 70, y: 180, sub: 'JSON to stdout' },
+    { id: 'ag', label: 'Node agents', kind: 'worker', x: 250, y: 180, sub: 'tail, batch, compress' },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 440, y: 180, sub: 'buffer, replay' },
+    { id: 'proc', label: 'Processors', kind: 'cpu', x: 620, y: 180, sub: 'parse, redact, enrich' },
+    { id: 'es', label: 'Search index', kind: 'search', x: 840, y: 90, sub: 'hot: 7 days' },
+    { id: 's3', label: 'Object storage', kind: 'storage', x: 840, y: 270, sub: 'Parquet, 1 year' },
+    { id: 'ui', label: 'Kibana / Grafana', kind: 'client', x: 620, y: 330 },
+  ]}
+  edges={['svc-ag', 'ag-k', 'k-proc', 'proc-es', 'proc-s3', 'ui-es']}
+  scenarios={[{ name: 'Life of a log line', steps: [
+    'svc>ag: Apps write structured JSON to stdout; they never call the logging backend directly.',
+    'ag>k: The agent tails files, batches and compresses, adds host/pod metadata, and ships to Kafka (backpressure: local disk buffer if Kafka is slow).',
+    'k>proc: Processors parse, drop debug noise, mask emails/card numbers, add geo/user info.',
+    'proc>es: Index recent logs into daily time-based indices (shards per day, rollover by size).',
+    'proc>s3: Also write compressed columnar files to object storage for cheap long-term search/analytics.',
+    'ui>es: Engineers search by traceId or service; alert rules run on the stream.',
+  ] }]}
+/>
+
+## 3. Deep dives
+
+<Deep title="Index everything or labels only?" level="Advanced" open>
+- **Full-text index (Elasticsearch/OpenSearch):** fast arbitrary search, but indexing costs CPU and storage (often 1 to 1.5x raw size).
+- **Label index (Loki):** index only labels (service, level, pod); store compressed chunks; grep at query time. Much cheaper, slower for needle-in-haystack queries.
+Many teams combine: index only key fields, sample verbose logs, keep raw in S3 queryable by Athena/Trino.
+</Deep>
+
+<Deep title="Cost and noise control" level="Intermediate">
+Drop or sample DEBUG in production, rate-limit log floods per service (a bug logging in a tight loop can bill you thousands), tier retention, use time-based indices so deleting old data is dropping an index, and compress aggressively.
+</Deep>
+
+<Deep title="Reliability" level="Intermediate">
+Kafka decouples bursts and backend outages (hours of buffering). Agents buffer to local disk. Logs are at-least-once; dedup isn't usually worth it. Never let logging block request threads: use async appenders (see the [Logger LLD](/m/lld/logger)).
+</Deep>
+
+<Takeaways>
+- Agents → Kafka → processors → hot index + cold object storage.
+- Structured JSON with trace ids; redact PII in the pipeline.
+- Control cost with sampling, tiering, label-only indexing.
+</Takeaways>

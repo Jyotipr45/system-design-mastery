@@ -1,0 +1,52 @@
+<Callout type="tldr">
+Airbnb / hotel booking = **search** (location + dates + guests + filters, ranked) over listings whose availability changes constantly, plus **booking** that must never double-book a date range. Use a **search index** (geo + filters) with an **availability filter** (per-listing calendar, often a bitmap of nights), and a **transactional booking service** with per-listing **date-range constraints**. Payments via a saga; pricing per night.
+</Callout>
+
+## 1. Requirements
+
+- Hosts list properties with calendars and prices; guests search by area, dates, guests, price, amenities; book; pay; reviews.
+- 10M listings, 100M searches/day, 1M bookings/day; no double booking; search latency under 500 ms.
+
+## 2. Architecture
+
+<Flow title="Search and book" height={380}
+  nodes={[
+    { id: 'g', label: 'Guest', kind: 'user', x: 70, y: 180 },
+    { id: 'srch', label: 'Search service', kind: 'search', x: 280, y: 80, sub: 'geo + filters + ranking' },
+    { id: 'idx', label: 'Listing index', kind: 'search', x: 520, y: 40, sub: 'Elasticsearch' },
+    { id: 'av', label: 'Availability', kind: 'cache', x: 520, y: 140, sub: 'calendar bitmaps' },
+    { id: 'bk', label: 'Booking service', kind: 'service', x: 280, y: 280 },
+    { id: 'db', label: 'Bookings DB', kind: 'db', x: 520, y: 300, sub: 'per-listing date constraints' },
+    { id: 'pay', label: 'Payments', kind: 'external', x: 760, y: 300 },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 760, y: 140, sub: 'calendar changes' },
+  ]}
+  edges={['g-srch', 'srch-idx', 'srch-av', 'g-bk', 'bk-db', 'bk-pay', 'db-k', 'k-av']}
+  scenarios={[
+    { name: 'Search', steps: ['g>srch: "Goa, 20-24 Dec, 2 guests, under Rs 5,000".', 'srch>idx: Geo + attribute filters return candidate listings (thousands).', 'srch>av: Filter out listings without all 4 nights free (bitwise AND over the calendar bitmap).', '@srch: Rank (price, reviews, conversion likelihood), paginate, cache popular queries briefly.'] },
+    { name: 'Book', steps: ['g>bk: Request booking for listing L, 20-24 Dec.', 'bk>db: In ONE transaction: check no overlapping confirmed booking for L and insert (exclusion constraint or per-night rows with unique (listing, date)).', 'bk>pay: Authorise payment; host accepts (or instant book); capture.', 'db>k>av: Calendar change events update the search availability cache within seconds.'] },
+  ]}
+/>
+
+## 3. Preventing double booking
+
+| Approach | How |
+|---|---|
+| Per-night rows | `listing_nights(listing_id, date)` with `UNIQUE(listing_id, date)`; insert all nights in one transaction; any conflict rolls back |
+| Exclusion constraint (PostgreSQL) | `EXCLUDE USING gist (listing_id WITH =, daterange(check_in, check_out) WITH &&)` |
+| Per-listing lock | serialise bookings per listing (low contention: one listing rarely gets concurrent requests) |
+
+The search availability is **eventually consistent**; the booking transaction is the source of truth, so a listing that just got booked may appear in search for a few seconds but can't be double-booked.
+
+<Deep title="Availability representation" level="Advanced" open>
+A year of nights fits in 365 bits per listing (46 bytes). 10M listings ≈ 460 MB: the entire availability of the platform fits in memory, and "free for these nights?" is a bitwise AND. Updated from booking events. See the in-process interval approach in [Hotel Booking LLD](/m/lld/hotel-booking).
+</Deep>
+
+<Deep title="Search ranking and pricing" level="Advanced">
+Ranking blends relevance, price, quality (reviews), host reliability and personalisation, often with ML trained on bookings. Dynamic pricing suggestions use demand forecasts per area and date. Geo search uses geo-shapes/geohash in the index ([Geospatial](/m/hld-concepts/geospatial)).
+</Deep>
+
+<Takeaways>
+- Search: index for geo/filters + in-memory availability bitmaps.
+- Booking: transactional date-range constraint per listing.
+- Search is eventually consistent; booking is the arbiter.
+</Takeaways>

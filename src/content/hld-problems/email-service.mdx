@@ -1,0 +1,57 @@
+<Callout type="tldr">
+An email service (Gmail-scale) has two halves. **Sending/receiving** speaks **SMTP**: outbound mail goes through queues and MTAs with retries, DKIM signing and reputation management; inbound mail passes **spam/virus filtering** before delivery. **Mailbox storage** keeps message **metadata** (folders, labels, threads, read state) in a sharded DB partitioned by user, **bodies/attachments** in object storage (deduplicated), and a per-user **search index**. Clients sync via IMAP/JMAP or a web API with push.
+</Callout>
+
+## 1. Requirements
+
+- Send/receive email (internet SMTP), folders/labels, threads, search, attachments up to 25 MB, push notifications.
+- 1B users; 100B emails/day incoming; mailbox sizes up to 15+ GB; durable (never lose mail), spam-resistant.
+
+## 2. Architecture
+
+<Flow title="Receiving and reading mail" height={400}
+  nodes={[
+    { id: 'ext', label: 'Other mail servers', kind: 'external', x: 70, y: 100 },
+    { id: 'mx', label: 'Inbound SMTP (MX)', kind: 'gateway', x: 260, y: 100, sub: 'SPF/DKIM/DMARC' },
+    { id: 'spam', label: 'Spam & virus filter', kind: 'cpu', x: 460, y: 100, sub: 'ML + rules' },
+    { id: 'mbox', label: 'Mailbox service', kind: 'service', x: 660, y: 180 },
+    { id: 'meta', label: 'Metadata DB', kind: 'db', x: 880, y: 100, sub: 'by user: labels, threads' },
+    { id: 'blob', label: 'Blob store', kind: 'storage', x: 880, y: 260, sub: 'bodies, attachments' },
+    { id: 'idx', label: 'Search index', kind: 'search', x: 660, y: 320, sub: 'per-user inverted index' },
+    { id: 'c', label: 'Web / mobile', kind: 'client', x: 260, y: 300 },
+  ]}
+  edges={['ext-mx', 'mx-spam', 'spam-mbox', 'mbox-meta', 'mbox-blob', 'mbox-idx', 'c-mbox']}
+  scenarios={[
+    { name: 'Incoming mail', steps: ['ext>mx: A remote server connects to our MX record over SMTP; we verify sender authentication (SPF, DKIM, DMARC) and accept or reject.', 'mx>spam: The message is queued durably, then classified (spam, phishing, virus) and labelled.', 'spam>mbox: Deliver: store the body in the blob store, write metadata (thread id, labels, unread) to the user\'s shard.', 'mbox>idx: Index it for search; push a notification to the user\'s devices.'] },
+    { name: 'Read inbox', steps: ['c>mbox: Open inbox: page of thread summaries from the metadata DB (indexed by user + label + date).', 'mbox>blob: Fetch bodies lazily when a thread is opened; attachments via signed URLs.'] },
+  ]}
+/>
+
+## 3. Data model
+
+| Store | Key | Content |
+|---|---|---|
+| Metadata (Bigtable/Cassandra or sharded SQL) | user_id | message id, thread id, labels, from/to/subject, snippet, timestamps, flags |
+| Blob store | content hash | MIME body and attachments (dedup common attachments) |
+| Search | per-user index | tokens from subject/body/from |
+| Outbound queue | message id | retries with backoff for up to days, bounce handling |
+
+## 4. Deep dives
+
+<Deep title="Sending reliably and keeping reputation" level="Advanced" open>
+Outbound mail is queued durably, signed with DKIM, sent from IP pools with good reputation; temporary failures (4xx) are retried with exponential backoff over days; permanent failures (5xx) produce a bounce. Rate-limit per user to stop compromised accounts from spamming (which would get your IPs blacklisted).
+</Deep>
+
+<Deep title="Partitioning by user" level="Advanced">
+Nearly every query is "this user's mail", so shard everything by user id: metadata, search index, cache. Hot users (big mailboxes) may need sub-sharding by time. Threads are computed from `Message-ID`/`In-Reply-To`/`References` headers plus subject heuristics.
+</Deep>
+
+<Deep title="Spam filtering" level="Advanced">
+Layers: connection-level (IP reputation, rate), authentication (SPF/DKIM/DMARC), content ML models, user feedback ("report spam" retrains models), and attachment scanning in sandboxes. Classification is probabilistic; false positives are costly, so borderline mail goes to Spam rather than being rejected.
+</Deep>
+
+<Takeaways>
+- SMTP in/out with durable queues, retries and sender authentication.
+- Metadata sharded by user; bodies/attachments in deduplicated blob storage.
+- Per-user search index; layered spam filtering.
+</Takeaways>

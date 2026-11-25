@@ -1,0 +1,58 @@
+<Callout type="tldr">
+A stock exchange matches buy and sell orders with **microsecond latency, strict fairness (price-time priority) and perfect determinism**. The core is a **single-threaded matching engine per symbol** holding an in-memory **order book** (bids and asks sorted by price, FIFO per level). A **sequencer** stamps every inbound order with a global sequence number and writes it to a log, so the engine can be **replayed** for recovery and **replicated** to hot standbys. Market data is broadcast via multicast.
+</Callout>
+
+## 1. Requirements
+
+- Place limit/market orders, cancel; match by price-time priority; publish trades and market data.
+- Millions of orders/day per symbol, p99 latency in microseconds to low milliseconds; no lost or duplicated orders; full audit.
+
+## 2. Order book
+
+<Flow title="Price-time priority" height={320}
+  nodes={[
+    { id: 'b1', label: 'Bid 100.05', kind: 'db', x: 180, y: 60, sub: 'A:200 then C:100' },
+    { id: 'b2', label: 'Bid 100.00', kind: 'db', x: 180, y: 160, sub: 'D:500' },
+    { id: 'a1', label: 'Ask 100.10', kind: 'db', x: 700, y: 60, sub: 'E:300' },
+    { id: 'a2', label: 'Ask 100.20', kind: 'db', x: 700, y: 160, sub: 'F:100' },
+    { id: 'new', label: 'Sell 250 @ 100.00', kind: 'client', x: 440, y: 270, sub: 'incoming' },
+  ]}
+  edges={['new-b1', 'new-b2']}
+  scenarios={[{ name: 'Match', steps: ['@b1,a1: Best bid 100.05 < best ask 100.10: no trade, the book rests.', 'new>b1: A sell for 250 at 100.00 crosses the spread. Best price first: fills A\'s 200 @ 100.05 (A arrived first).', 'new>b1: Then 50 from C @ 100.05 (same price, later arrival).', '@b2: Fully filled; D at 100.00 is untouched. Trades and book updates are published.'] }]}
+/>
+
+| Structure | Implementation |
+|---|---|
+| Price levels | sorted map / array indexed by tick (bids descending, asks ascending) |
+| Orders at a level | FIFO doubly linked list (O(1) cancel with an order-id → node map) |
+| Matching | walk the best opposite levels while prices cross |
+
+## 3. Architecture
+
+<Flow title="Exchange core" height={360}
+  nodes={[
+    { id: 'br', label: 'Brokers', kind: 'client', x: 70, y: 180 },
+    { id: 'gw', label: 'Order gateways', kind: 'gateway', x: 240, y: 180, sub: 'auth, risk checks' },
+    { id: 'seq', label: 'Sequencer', kind: 'cpu', x: 430, y: 180, sub: 'global order + journal' },
+    { id: 'me', label: 'Matching engine', kind: 'cpu', x: 630, y: 100, sub: 'single thread per symbol' },
+    { id: 'hot', label: 'Hot standby', kind: 'cpu', x: 630, y: 260, sub: 'replays same log' },
+    { id: 'md', label: 'Market data', kind: 'stream', x: 860, y: 100, sub: 'multicast' },
+    { id: 'clr', label: 'Clearing / settlement', kind: 'db', x: 860, y: 260 },
+  ]}
+  edges={['br-gw', 'gw-seq', 'seq-me', 'seq-hot', 'me-md', 'me-clr']}
+  scenarios={[{ name: 'Order path', steps: ['br>gw: Validate, check margin/risk limits (pre-trade risk).', 'gw>seq: The sequencer assigns a monotonically increasing sequence number and journals it (durable, replicated).', 'seq>me: The engine processes events strictly in sequence: deterministic, no locks, everything in memory.', 'seq>hot: The standby processes the same sequence and has the identical state: instant failover.', 'me>md: Fills and book changes go out as market data; trades go to clearing.'] }]}
+/>
+
+<Deep title="Why single-threaded?" level="Advanced" open>
+Matching for one symbol is inherently sequential (fairness depends on order). One thread with everything in CPU cache, no locks, no GC pauses (preallocated objects, or C++/Rust), and busy-spinning on a ring buffer (LMAX Disruptor) achieves millions of events/s. Scale by **sharding symbols** across engines, not by multithreading one book.
+</Deep>
+
+<Deep title="Determinism and recovery" level="Advanced">
+Because the engine's output depends only on the input sequence, you can recover by replaying the journal from the last snapshot, run hot standbys, and audit any trade. Wall-clock time and randomness must come from the sequenced input (timestamps stamped by the sequencer), never from the engine itself. This is event sourcing at its purest.
+</Deep>
+
+<Takeaways>
+- Order book: sorted price levels with FIFO queues; price-time priority.
+- Sequencer + journal → deterministic single-threaded engine per symbol.
+- Replay for recovery and hot standbys; shard by symbol.
+</Takeaways>

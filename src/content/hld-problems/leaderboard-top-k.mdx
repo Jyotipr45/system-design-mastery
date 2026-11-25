@@ -1,0 +1,60 @@
+<Callout type="tldr">
+Two related problems. **Leaderboard** (game scores, exact ranks): a **Redis sorted set** gives `ZINCRBY` (update), `ZREVRANGE` (top N) and `ZREVRANK` (my rank) in O(log n); shard by game/region and persist scores in a DB. **Top-K heavy hitters** in a huge stream (trending hashtags, most-viewed videos): exact counting is too expensive, so use **windowed stream aggregation** with **Count-Min Sketch + min-heap**, or exact counts per partition merged by a top-K reducer.
+</Callout>
+
+## Part 1: Game leaderboard
+
+- 50M players, scores update after every match (~10K updates/s), show top 100 and each player's rank and neighbours.
+
+```bash
+# title: Redis sorted set operations
+ZINCRBY lb:season7 25 player:42          # add points
+ZREVRANGE lb:season7 0 99 WITHSCORES      # top 100
+ZREVRANK lb:season7 player:42             # my rank (0-based)
+ZREVRANGE lb:season7 1200 1210 WITHSCORES # players around me
+```
+
+<Flow title="Leaderboard architecture" height={300}
+  nodes={[
+    { id: 'g', label: 'Game servers', kind: 'server', x: 90, y: 150 },
+    { id: 's', label: 'Score service', kind: 'service', x: 320, y: 150 },
+    { id: 'db', label: 'Scores DB', kind: 'db', x: 560, y: 260, sub: 'source of truth' },
+    { id: 'z', label: 'Redis sorted set', kind: 'cache', x: 560, y: 60, sub: 'skip list, O(log n)' },
+    { id: 'api', label: 'Leaderboard API', kind: 'gateway', x: 820, y: 150 },
+  ]}
+  edges={['g-s:match result', 's-db', 's-z:ZINCRBY', 'api-z:ZREVRANGE / ZREVRANK']}
+  scenarios={[{ name: 'Update and read', steps: ['g>s: Match ends: validated score delta (never trust clients).', 's>db: Persist the match result (audit, rebuild).', 's>z: ZINCRBY updates the player\'s total in O(log n).', 'api>z: Top 100 and "my rank" are O(log n + k) reads; cache the top 100 for a few seconds.'] }]}
+/>
+
+<Deep title="Scaling beyond one sorted set" level="Advanced" open>
+A single sorted set handles tens of millions of members on one node. Beyond that: shard by **score range** (each shard knows its count, so global rank = rank in shard + counts of higher shards), or keep exact ranks only for the top N and show **percentiles** for everyone else ("top 3%"), computed from a histogram. Ties: break by earliest achievement time (encode it into the score's fractional part).
+</Deep>
+
+## Part 2: Top-K in a stream
+
+<Flow title="Trending hashtags every minute" height={300}
+  nodes={[
+    { id: 'ev', label: 'Tweet events', kind: 'stream', x: 90, y: 150, sub: 'Kafka' },
+    { id: 'm1', label: 'Counter 1', kind: 'worker', x: 330, y: 70, sub: 'partition by hashtag' },
+    { id: 'm2', label: 'Counter N', kind: 'worker', x: 330, y: 230 },
+    { id: 'red', label: 'Top-K merger', kind: 'cpu', x: 590, y: 150, sub: 'merge local top-K' },
+    { id: 'out', label: 'Trends cache', kind: 'cache', x: 830, y: 150 },
+  ]}
+  edges={['ev-m1', 'ev-m2', 'm1-red:local top 100', 'm2-red', 'red-out']}
+  scenarios={[{ name: 'Per window', steps: ['ev>m1: Partition events BY HASHTAG, so each counter sees all occurrences of its tags.', '@m1: Count within a 1-minute (sliding) window; keep a min-heap of its local top 100.', 'm1>red: Each partition emits its top 100; because partitioning is by key, the global top 10 is guaranteed to be among them.', 'red>out: Publish the global top-K with time decay; serve from cache.'] }]}
+/>
+
+| Approach | Memory | Accuracy |
+|---|---|---|
+| Exact hash map counts per window | O(distinct keys) | exact |
+| Count-Min Sketch + heap | fixed (KBs) | slight overestimates |
+| Space-Saving / Misra-Gries | O(k) | guaranteed heavy hitters |
+| Batch (MapReduce daily) + stream (minutes) | | Lambda-style accuracy + freshness |
+
+<JavaFile path="hld/probabilistic/Demo.java" title="Count-Min Sketch estimating a hot hashtag" />
+
+<Takeaways>
+- Leaderboards: Redis sorted sets; DB as truth; shard by score range at extreme scale.
+- Top-K streams: partition by key, local heaps, merge; sketches when memory is tight.
+- Windows and decay make "trending" mean "recent".
+</Takeaways>

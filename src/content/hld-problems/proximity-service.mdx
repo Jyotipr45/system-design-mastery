@@ -1,0 +1,55 @@
+<Callout type="tldr">
+A proximity service (Yelp "restaurants near me") answers **"which businesses are within R km of (lat, lng)?"** for a **read-heavy, mostly static** dataset. Build a **geo index** (geohash or quadtree) over businesses, served from **read replicas / in-memory**, return results sorted by distance and rating. Business details come from a separate service and cache; writes (new businesses) propagate within minutes.
+</Callout>
+
+## 1. Requirements
+
+- Search nearby businesses by radius (0.5 to 20 km), category, open now; view details; owners add/update businesses.
+- 100M DAU × 5 searches = 500M/day ≈ **6K QPS** (peak 20K); 200M businesses; updates rare (minutes of delay OK).
+
+## 2. Architecture
+
+<Flow title="Location-based search" height={360}
+  nodes={[
+    { id: 'u', label: 'User', kind: 'mobile', x: 80, y: 180 },
+    { id: 'lb', label: 'LB', kind: 'lb', x: 240, y: 180 },
+    { id: 'lbs', label: 'LBS (search)', kind: 'search', x: 430, y: 100, sub: 'stateless, read-only' },
+    { id: 'geo', label: 'Geo index', kind: 'cache', x: 660, y: 60, sub: 'geohash -> business ids' },
+    { id: 'biz', label: 'Business service', kind: 'service', x: 430, y: 270 },
+    { id: 'db', label: 'Business DB', kind: 'db', x: 660, y: 270, sub: 'primary + replicas' },
+    { id: 'c', label: 'Detail cache', kind: 'cache', x: 880, y: 160 },
+  ]}
+  edges={['u-lb', 'lb-lbs', 'lbs-geo', 'lbs-c', 'lb-biz', 'biz-db', 'db~geo:rebuild nightly / CDC']}
+  scenarios={[{ name: 'Nearby search', steps: [
+    'u>lb>lbs: GET /search?lat=12.84&lng=77.66&radius=2km&category=cafe.',
+    'lbs>geo: Pick the geohash precision for 2 km (6 chars), fetch ids in my cell + 8 neighbours.',
+    '@lbs: Compute exact haversine distance, filter by radius/category/open hours, sort by distance or a score.',
+    'lbs>c: Hydrate names, ratings and photos from the detail cache (by id).',
+    'db>geo: Owner edits go to the primary DB and reach the geo index via CDC or a periodic rebuild.',
+  ] }]}
+/>
+
+## 3. Geohash vs quadtree here
+
+| | Geohash in a DB/Redis | In-memory quadtree |
+|---|---|---|
+| Storage | table `geohash_index(geohash, business_id)` or Redis GEO | tree built at server start (~2 GB for 200M points) |
+| Updates | simple row insert/delete | rebuild or careful concurrent updates |
+| Density | fixed cell sizes (choose precision by radius) | adapts to dense cities |
+| Ops | easy | slower startup, more memory per server |
+
+Both are valid; state the trade-off. See the runnable [geohash + quadtree demo](/m/hld-concepts/geospatial).
+
+<Deep title="Scaling reads" level="Intermediate" open>
+The data is small enough (a few GB of ids + coordinates) to **replicate fully** to every search server or read replica; no sharding needed for the geo index. Shard the business details table by business id if it grows. Cache hot areas' results (city centres) for short TTLs.
+</Deep>
+
+<Deep title="Edge cases" level="Intermediate">
+Too few results → expand the radius or reduce geohash precision (search the parent cell). Cells crossing the antimeridian/poles. Very dense cells → paginate by distance. Time zones for "open now".
+</Deep>
+
+<Takeaways>
+- Read-heavy, static data: replicate a geo index everywhere.
+- Geohash cell + neighbours, then exact distance and filters.
+- Details from a cached business service; updates via CDC/rebuild.
+</Takeaways>
