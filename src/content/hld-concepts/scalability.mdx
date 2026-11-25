@@ -1,0 +1,78 @@
+<Callout type="tldr">
+Scalability is the ability to handle more load by adding resources. **Vertical scaling** (bigger machine) is simple but capped and a single point of failure. **Horizontal scaling** (more machines) is unlimited in theory but needs **stateless services**, **load balancing**, and eventually **partitioning data**. Scale the stateless tier first, then the data tier with caching, replicas and sharding.
+</Callout>
+
+<Callout type="analogy">
+A restaurant gets busy. Vertical: hire a faster chef with a bigger stove (works until the best stove isn't enough). Horizontal: open more counters with more cooks (needs a host to direct customers, and the recipe book must be shared, not in one cook's head).
+</Callout>
+
+## From 1 user to millions
+
+<Flow title="The classic scaling journey" height={360}
+  nodes={[
+    { id: 'u', label: 'Users', kind: 'user', x: 80, y: 180 },
+    { id: 'dns', label: 'DNS', kind: 'dns', x: 240, y: 60 },
+    { id: 'cdn', label: 'CDN', kind: 'cdn', x: 240, y: 300 },
+    { id: 'lb', label: 'Load balancer', kind: 'lb', x: 290, y: 180 },
+    { id: 'a1', label: 'App 1', kind: 'server', x: 480, y: 110 },
+    { id: 'a2', label: 'App 2..N', kind: 'server', x: 480, y: 250 },
+    { id: 'c', label: 'Cache', kind: 'cache', x: 680, y: 60 },
+    { id: 'db', label: 'Primary DB', kind: 'db', x: 680, y: 180 },
+    { id: 'rr', label: 'Read replicas', kind: 'db', x: 880, y: 180 },
+    { id: 'q', label: 'Queue + workers', kind: 'queue', x: 680, y: 300 },
+  ]}
+  edges={['u-dns', 'u-cdn:static', 'u-lb', 'lb-a1', 'lb-a2', 'a1-c', 'a2-c', 'a1-db', 'a2-db', 'db~rr:replicate', 'a2-q:async']}
+  scenarios={[{ name: 'Stages', steps: [
+    '@a1,db: Stage 1: one server + one database. Fine for a prototype; both are single points of failure.',
+    'u>lb>a2: Stage 2: make the app STATELESS (sessions in Redis/JWT) and run N copies behind a load balancer.',
+    'a1>c: Stage 3: cache hot reads (Redis). Often removes 80 to 95 percent of DB reads.',
+    'u>cdn: Stage 4: serve images, JS, CSS and video from a CDN near users.',
+    'db>rr: Stage 5: read replicas for read-heavy traffic.',
+    'a2>q: Stage 6: move slow work (emails, thumbnails, analytics) to queues and workers.',
+    '@db: Stage 7: when writes outgrow one primary, shard the data (and maybe split into services).',
+  ] }]}
+/>
+
+## Vertical vs horizontal
+
+| | Vertical (scale up) | Horizontal (scale out) |
+|---|---|---|
+| How | more CPU/RAM/disk on one box | more boxes |
+| Limit | the biggest machine you can buy | practically none |
+| Failure | single point of failure | redundancy built in |
+| Complexity | none in code | stateless design, LB, distributed data |
+| Cost curve | gets expensive fast at the top end | linear with commodity machines |
+| Good for | databases early on, quick wins | web/app tiers, large data systems |
+
+<Callout type="think">
+For every component ask: **"Does it hold state?"** Stateless components (app servers, workers) scale horizontally almost for free. Stateful ones (databases, caches, WebSocket gateways, queues) need replication, partitioning and careful failover. The hard part of scaling is always the state.
+</Callout>
+
+## Making services stateless
+
+- Sessions → Redis or signed tokens (JWT), not server memory.
+- Uploaded files → object storage (S3), not local disk.
+- Scheduled jobs → a scheduler with leader election, not "every server runs cron".
+- Caches local to a server are fine only as an optimisation that tolerates misses.
+
+<Deep title="Scalability vs performance vs elasticity" level="Intermediate">
+- **Performance:** how fast for one user (latency).
+- **Scalability:** whether performance holds as load grows (throughput per added resource).
+- **Elasticity:** scaling up and down automatically with demand (autoscaling groups, Kubernetes HPA).
+
+A system can be fast but not scalable (one beefy server) or scalable but slow (many hops).
+</Deep>
+
+<Deep title="Amdahl's law and contention" level="Advanced">
+Adding machines only speeds up the parallel part. If 10% of the work is serialised (a global lock, a single primary DB, one hot key), you can never exceed 10x speed-up no matter how many servers. Finding and removing serial bottlenecks (sharding, partitioned locks, async processing) is the real work of scaling. The Universal Scalability Law adds coordination cost: beyond a point, adding nodes makes things slower.
+</Deep>
+
+<QA q="Your service handles 1K QPS on 2 servers. Product expects 50K QPS. What do you do?">
+Measure where time goes. Make the app stateless and autoscale it horizontally behind an LB; add caching for hot reads; move non-critical work to queues; add read replicas; if writes exceed one primary, shard by a well-distributed key; put static content on a CDN. Then load-test to find the next bottleneck.
+</QA>
+
+<Takeaways>
+- Vertical is simple but capped; horizontal needs stateless design.
+- State is what makes scaling hard: cache, replicate, partition it.
+- Grow the architecture in stages, driven by measured bottlenecks.
+</Takeaways>

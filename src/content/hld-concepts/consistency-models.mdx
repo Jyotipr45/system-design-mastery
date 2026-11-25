@@ -1,0 +1,69 @@
+<Callout type="tldr">
+A consistency model is a **contract about what a read may return** when data is replicated. From strongest to weakest: **linearizable** (looks like one copy, real-time order), **sequential**, **causal** (cause before effect), **session guarantees** (read-your-writes, monotonic reads), and **eventual** (replicas converge if writes stop). Stronger models are easier to program against but cost **latency and availability**.
+</Callout>
+
+<Callout type="analogy">
+A group chat. **Linearizable:** everyone sees every message in exactly the order they were sent, instantly. **Causal:** you always see a question before its answer, but unrelated messages may appear in different orders for different people. **Eventual:** messages may arrive out of order or late, but after a while everyone has the same history.
+</Callout>
+
+## The ladder
+
+| Model | Guarantee | Typical implementation | Example use |
+|---|---|---|---|
+| Linearizable (strong) | single-copy behaviour, respects real time | consensus (Raft/Paxos), single leader with sync reads | locks, leader election, bank balance, unique usernames |
+| Sequential | all see the same order, not necessarily real time | total order broadcast | replicated state machines |
+| Causal | causally related ops seen in order | vector clocks, dependency tracking | comments and replies, social posts |
+| Read-your-writes | you see your own writes | sticky sessions, read from leader after write | profile updates |
+| Monotonic reads | you never go back in time | read from the same replica | timelines |
+| Eventual | replicas converge eventually | async replication, anti-entropy | likes, view counts, DNS, caches |
+
+## Anomalies you must recognise
+
+<Sequence title="Read-your-writes violation with async replicas"
+  participants={['User', 'Leader', 'Replica']}
+  messages={[
+    'User>Leader: update name = "Asha P"',
+    'Leader-->User: 200 OK',
+    'Leader>Replica: replicate (async, 300 ms lag)',
+    'User>Replica: GET profile | load balancer picked the replica',
+    'Replica-->User: name = "Asha" (old!) | user thinks the update failed',
+    'note User: fix: read from leader for a few seconds after a write, or track the write version',
+  ]}
+/>
+
+<Sequence title="Monotonic reads violation"
+  participants={['User', 'Replica A (fresh)', 'Replica B (stale)']}
+  messages={[
+    'User>Replica A (fresh): GET comments',
+    'Replica A (fresh)-->User: 5 comments',
+    'User>Replica B (stale): refresh',
+    'Replica B (stale)-->User: 3 comments | two comments "disappeared"',
+    'note User: fix: pin a user to one replica (hash of user id)',
+  ]}
+/>
+
+<Callout type="think">
+For each read path ask: **"What would a user or a program see if this returned slightly old data, and would that be a bug?"** If yes, name the **specific guarantee** you need (often just read-your-writes), not "strong consistency everywhere". Session guarantees are cheap; linearizability is expensive.
+</Callout>
+
+<Deep title="Linearizability vs serializability" level="Advanced" open>
+- **Linearizability** is about **single objects** and real time: once a write completes, every later read sees it.
+- **Serializability** is about **transactions** over many objects: the result equals some serial order of transactions, which need not match real time.
+- **Strict serializability** = both (Spanner, FoundationDB).
+
+Interviewers like this distinction because people use "strong consistency" loosely.
+</Deep>
+
+<Deep title="How eventual consistency converges" level="Advanced">
+Replicas exchange updates (gossip, anti-entropy with Merkle trees, read repair). Concurrent writes to the same key need **conflict resolution**: last-write-wins by timestamp (simple, can lose data), **vector clocks** with application merge (Dynamo carts), or **CRDTs** (data types that merge automatically: counters, sets, collaborative text).
+</Deep>
+
+<QA q="A user posts a comment and immediately doesn't see it. Fix without making everything strongly consistent.">
+Provide read-your-writes: after a write, route that user's reads to the leader for N seconds, or return the write's version/timestamp to the client and have replicas wait until they've caught up to it, or optimistically insert the comment client-side.
+</QA>
+
+<Takeaways>
+- Consistency is a spectrum; pick the weakest model that is correct.
+- Know the anomalies: stale reads, read-your-writes, monotonic reads.
+- Linearizability (objects, real time) ≠ serializability (transactions).
+</Takeaways>

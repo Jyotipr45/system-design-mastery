@@ -1,0 +1,73 @@
+<Callout type="tldr">
+A load balancer spreads traffic across servers, hides failures with **health checks**, and gives one stable entry point. **L4** balancers route by IP/port (fast, protocol-agnostic); **L7** balancers understand HTTP (route by path, header, cookie; TLS termination). Algorithms: **round robin**, **weighted**, **least connections**, **power of two choices**, **IP/consistent hashing** (stickiness). The LB itself must be redundant.
+</Callout>
+
+<Callout type="analogy">
+The host at a busy restaurant: greets every guest (single entry), seats them at a free table (algorithm), skips tables whose waiter is on break (health checks), and keeps regulars at their usual table (sticky sessions).
+</Callout>
+
+## Algorithms compared
+
+<Flow title="Same requests, different algorithms" height={300}
+  nodes={[
+    { id: 'c', label: 'Clients', kind: 'user', x: 90, y: 150 },
+    { id: 'lb', label: 'Load balancer', kind: 'lb', x: 320, y: 150 },
+    { id: 's1', label: 'Server A', kind: 'server', x: 650, y: 50, sub: 'big, 2 active' },
+    { id: 's2', label: 'Server B', kind: 'server', x: 650, y: 150, sub: 'medium, 9 active' },
+    { id: 's3', label: 'Server C', kind: 'server', x: 650, y: 250, sub: 'small, 1 active' },
+  ]}
+  edges={['c-lb', 'lb-s1', 'lb-s2', 'lb-s3']}
+  scenarios={[
+    { name: 'Round robin', steps: ['lb>s1: Request 1 to A.', 'lb>s2: Request 2 to B, even though B is already overloaded.', 'lb>s3: Request 3 to C. Simple, ignores load and capacity.'] },
+    { name: 'Least connections', steps: ['lb>s3: C has the fewest active connections (1): send it there.', 'lb>s1: Next one goes to A (2 active).', '@s2: B (9 active) is avoided until it drains. Adapts to slow servers and long requests.'] },
+    { name: 'Hash (sticky)', steps: ['c>lb>s1: hash(client IP or user id) always maps to A. Good for caches and stateful sessions, but uneven if a few clients are huge.'] },
+  ]}
+/>
+
+| Algorithm | Pros | Cons | Use when |
+|---|---|---|---|
+| Round robin | trivial, even for equal servers | ignores load and capacity | identical stateless servers, short requests |
+| Weighted round robin | accounts for capacity | static weights, no feedback | mixed instance sizes |
+| Least connections | adapts to slow/long requests | needs connection tracking | WebSockets, varied request times |
+| Least response time | adapts to latency | needs measurements | latency-sensitive APIs |
+| Power of two choices | near-optimal, cheap, no global state | random sampling | very large fleets, distributed LBs |
+| IP / consistent hash | stickiness, cache locality | hot clients unbalance | caches, stateful sessions, sharded backends |
+
+<JavaFile path="hld/loadbalancing/Demo.java" title="Load balancing simulation" />
+
+<Callout type="tip">
+Static weights can't react to queueing (see the simulation's weighted result), while least-connections and power-of-two-choices adapt. That's why modern proxies (Envoy, NGINX Plus) default to least-request / P2C.
+</Callout>
+
+## L4 vs L7
+
+| | L4 (transport) | L7 (application) |
+|---|---|---|
+| Sees | IPs, ports, TCP/UDP | full HTTP: paths, headers, cookies |
+| Can do | fast forwarding, any protocol | path routing (/api → API, /static → CDN), TLS termination, rewrites, auth, rate limits, retries |
+| Examples | AWS NLB, LVS, Maglev | AWS ALB, NGINX, Envoy, HAProxy |
+| Cost | very low latency | more CPU per request |
+
+## Health checks
+
+- **Active:** the LB probes `/health` every few seconds; N failures → remove, M successes → add back.
+- **Passive:** the LB watches real responses (timeouts, 5xx) and ejects bad hosts (outlier detection).
+- Make `/health` check what matters (can it reach its DB?) but keep it cheap, or health checks themselves cause outages. Separate **liveness** (restart me) from **readiness** (send me traffic).
+
+<Deep title="Who balances the load balancer?" level="Intermediate" open>
+- **DNS** returns several LB IPs (or GeoDNS picks a region).
+- **Active-passive pairs** share a virtual IP (VRRP/keepalived).
+- **Anycast + ECMP:** many LB nodes announce the same IP; routers spread flows (Google Maglev, Cloudflare).
+- Managed cloud LBs are already redundant across zones.
+</Deep>
+
+<Deep title="Sticky sessions: avoid if you can" level="Intermediate">
+Stickiness (cookie or IP hash) makes servers stateful: a server crash logs users out and load can't rebalance. Prefer stateless servers with sessions in Redis or tokens. Use stickiness for genuinely stateful connections (WebSockets) or cache locality, with consistent hashing to limit reshuffles.
+</Deep>
+
+<Takeaways>
+- LBs give one entry point, spread load, and hide failures.
+- L4 = fast and generic; L7 = smart HTTP routing.
+- Least connections / P2C adapt to real load; hashing gives stickiness.
+- Health checks: liveness vs readiness; keep LBs redundant.
+</Takeaways>

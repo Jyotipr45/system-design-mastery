@@ -1,0 +1,79 @@
+<Callout type="tldr">
+Back-of-the-envelope estimation turns requirements into **numbers that drive design decisions**: QPS (does one server suffice?), storage (do we need sharding?), bandwidth (do we need a CDN?), and cache size (fits in RAM?). Round aggressively, state assumptions, and use a few memorised facts: **1 day ≈ 10^5 seconds**, **1M requests/day ≈ 12 QPS**, powers of two, and latency numbers.
+</Callout>
+
+## Play with the numbers
+
+<EstimationCalculator />
+
+## How to think about it
+
+<Callout type="think">
+Ask: **"Which number would change my design?"** Estimate only those. Typical chain:
+1. **Users:** DAU and actions per user per day.
+2. **Traffic:** write QPS, read QPS (read:write ratio), and peak (2x to 10x average).
+3. **Storage:** bytes per object × objects per day × retention × replication.
+4. **Bandwidth:** QPS × response size.
+5. **Memory for cache:** often the hot 20% of daily reads (the 80/20 rule).
+</Callout>
+
+## Numbers to memorise
+
+| Power | Exact | Approx | Name |
+|---|---|---|---|
+| 2^10 | 1,024 | 10^3 | KB |
+| 2^20 | 1,048,576 | 10^6 | MB |
+| 2^30 | | 10^9 | GB |
+| 2^40 | | 10^12 | TB |
+| 2^50 | | 10^15 | PB |
+
+| Time conversions | |
+|---|---|
+| 1 day | 86,400 s ≈ 10^5 s |
+| 1 month | ≈ 2.5 × 10^6 s |
+| 1 year | ≈ 3 × 10^7 s |
+| 1M / day | ≈ 12 per second |
+| 100M / day | ≈ 1,200 per second |
+
+<LatencyLadder />
+
+## Worked example: a Twitter-like feed
+
+<Steps>
+<Step title="Assumptions">300M DAU, each posts 2 tweets/day and reads 100 tweets/day. Tweet ≈ 300 bytes text + metadata ≈ 1 KB; 10% of tweets have a 500 KB image.</Step>
+<Step title="Write QPS">300M × 2 = 600M tweets/day ÷ 10^5 ≈ **6,000 writes/s**, peak ~15,000/s.</Step>
+<Step title="Read QPS">300M × 100 = 30B reads/day ÷ 10^5 ≈ **300,000 reads/s**. Read-heavy 50:1 → caching and precomputed timelines.</Step>
+<Step title="Storage">Text: 600M × 1 KB = 600 GB/day ≈ 220 TB/year. Media: 60M × 500 KB = 30 TB/day ≈ 11 PB/year → **object storage + CDN**, not the database.</Step>
+<Step title="Cache">Hot tweets of the day: 20% × 600 GB = 120 GB → fits in a small Redis cluster.</Step>
+</Steps>
+
+<Callout type="interview">
+Say numbers out loud with units and **draw a conclusion from each**: *"300K reads/s means a single database can't serve this; we need caching and replicas. 11 PB/year of media means object storage with a CDN in front."* Numbers without conclusions earn no credit.
+</Callout>
+
+<Deep title="Capacity of common components (rough, for sanity checks)" level="Intermediate">
+
+| Component | Rough capacity |
+|---|---|
+| A typical app server (Java/Go, simple API) | 1K to 10K requests/s |
+| PostgreSQL/MySQL on good hardware | 5K to 20K simple writes/s; more reads with indexes |
+| Redis single node | 100K+ ops/s |
+| Kafka broker | hundreds of MB/s, 100K+ messages/s |
+| 1 Gbps network | ~125 MB/s |
+| Commodity server RAM | 64 to 512 GB |
+
+These vary 10x by workload. Use them to decide "one box or many", not to size a fleet precisely.
+</Deep>
+
+<Deep title="Common mistakes" level="Beginner">
+- Forgetting **peak** vs average (traffic is never flat).
+- Forgetting **replication** (×3) and **indexes** (+30 to 100%) in storage.
+- Confusing **bits and bytes** in bandwidth (Gbps vs GB/s).
+- Spending 10 minutes on arithmetic. Round: 86,400 → 100,000 is fine.
+</Deep>
+
+<Takeaways>
+- Estimate what changes the design: QPS, storage, bandwidth, cache.
+- 1 day ≈ 10^5 s; 1M/day ≈ 12/s.
+- Always state the design conclusion each number leads to.
+</Takeaways>

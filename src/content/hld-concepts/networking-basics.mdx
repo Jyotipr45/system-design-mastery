@@ -1,0 +1,82 @@
+<Callout type="tldr">
+Every system design starts with a request crossing the network. Know the path: **DNS** turns a name into an IP, **TCP** sets up a reliable connection (3-way handshake), **TLS** encrypts it, **HTTP** carries the request. Know the trade-offs: **TCP** (reliable, ordered, slower to start) vs **UDP** (fast, no guarantees: video calls, gaming, DNS), and **HTTP/1.1 vs HTTP/2 vs HTTP/3** (multiplexing, QUIC over UDP).
+</Callout>
+
+<Callout type="analogy">
+DNS is the phone book (name → number). TCP is a phone call: you dial, the other side picks up, you both say "hello", and then you talk in order and repeat anything lost. UDP is shouting messages across a room: fast, but some may be missed. TLS is speaking in a code only the two of you know.
+</Callout>
+
+## What happens when you type a URL
+
+<Sequence title="https://shop.example.com/cart"
+  participants={['Browser', 'DNS resolver', 'Load balancer', 'App server']}
+  messages={[
+    'Browser>DNS resolver: where is shop.example.com? | browser cache, OS cache, then recursive resolver',
+    'DNS resolver-->Browser: 203.0.113.10 (TTL 300s) | root -> .com -> example.com authoritative servers',
+    'Browser>Load balancer: TCP SYN | 3-way handshake: SYN, SYN-ACK, ACK (1 round trip)',
+    'Load balancer-->Browser: SYN-ACK',
+    'Browser>Load balancer: TLS ClientHello | TLS 1.3: 1 more round trip, then encrypted',
+    'Load balancer-->Browser: ServerHello + certificate',
+    'Browser>Load balancer: GET /cart (HTTP/2, encrypted)',
+    'Load balancer>App server: forwards request | often plain HTTP inside the private network',
+    'App server-->Load balancer: 200 OK + HTML',
+    'Load balancer-->Browser: response; connection kept alive for reuse',
+  ]}
+/>
+
+<Callout type="think">
+In an interview you rarely need this level of detail, but it tells you **where latency comes from**: DNS lookup, 1 RTT for TCP, 1 RTT for TLS, then the request. That's why we use **CDNs** (shorter RTT), **keep-alive / connection pooling** (skip handshakes), and **HTTP/3** (fewer round trips).
+</Callout>
+
+## DNS in system design
+
+- **Records:** A (name → IPv4), AAAA (IPv6), CNAME (alias), MX (mail), TXT, NS.
+- **TTL** controls caching: low TTL = fast failover but more DNS traffic.
+- **GeoDNS / latency-based routing** sends users to the nearest region (Route 53, Cloudflare).
+- DNS-based load balancing is coarse (clients cache), so it's used **between regions**, with load balancers **within** a region.
+
+## TCP vs UDP
+
+| | TCP | UDP |
+|---|---|---|
+| Connection | handshake first | none |
+| Reliability | retransmits, ordered | best effort, may drop/reorder |
+| Flow/congestion control | yes | no (app's job) |
+| Head-of-line blocking | yes | no |
+| Use for | HTTP/1-2, databases, most APIs | DNS, video/voice calls, gaming, QUIC/HTTP3 |
+
+## HTTP versions
+
+| Version | Key idea | Problem it fixed |
+|---|---|---|
+| HTTP/1.1 | keep-alive connections, text protocol | one request at a time per connection (browsers open ~6) |
+| HTTP/2 | binary, **multiplexed streams** over one TCP connection, header compression | many parallel requests; but TCP packet loss still blocks all streams |
+| HTTP/3 | runs on **QUIC over UDP**, per-stream loss recovery, 0-RTT resumption | head-of-line blocking, faster setup on mobile networks |
+
+<Deep title="HTTP methods, status codes and headers that matter in design" level="Beginner">
+
+- **Methods:** GET (safe, cacheable), POST (create, not idempotent), PUT (replace, idempotent), PATCH (partial update), DELETE (idempotent).
+- **Status codes:** 200 OK, 201 Created, 204 No Content, 301/302 redirects (URL shortener!), 304 Not Modified, 400 Bad Request, 401 Unauthenticated, 403 Forbidden, 404, 409 Conflict, 429 Too Many Requests, 500, 502 Bad Gateway, 503 Unavailable, 504 Gateway Timeout.
+- **Headers:** `Cache-Control`, `ETag`/`If-None-Match` (conditional requests), `Authorization`, `Idempotency-Key`, `Retry-After`, `X-Request-Id`.
+</Deep>
+
+<Deep title="TLS and certificates in one paragraph" level="Intermediate">
+The server proves its identity with a certificate signed by a trusted CA; client and server agree on a session key using asymmetric crypto (ECDHE) and then encrypt traffic with fast symmetric crypto (AES-GCM). TLS is usually **terminated at the load balancer** to offload CPU and centralise certificates; internal traffic may use **mTLS** (both sides present certificates) in a service mesh.
+</Deep>
+
+<Deep title="The OSI model in practice" level="Beginner">
+Interviewers mainly care about **L4** (transport: TCP/UDP, IPs and ports) and **L7** (application: HTTP, paths, headers). An L4 load balancer routes by IP/port; an L7 load balancer can route by URL path, header or cookie. See [Load Balancing](/m/hld-concepts/load-balancing).
+</Deep>
+
+<QA q="Why does a CDN make pages faster even for dynamic content?">
+TCP and TLS handshakes need round trips. Terminating them at a nearby edge server cuts each RTT from ~200 ms to ~20 ms, and the edge keeps warm, pooled connections back to the origin.
+</QA>
+<QA q="Why do video calls use UDP?">
+A late packet is useless for real-time audio/video; retransmitting it (TCP) causes stalls. UDP drops it and moves on; the codec hides small losses.
+</QA>
+
+<Takeaways>
+- DNS → TCP → TLS → HTTP: each adds round trips.
+- TCP for reliability, UDP for real-time; HTTP/3 = QUIC over UDP.
+- Connection reuse, CDNs and HTTP/2-3 reduce latency.
+</Takeaways>

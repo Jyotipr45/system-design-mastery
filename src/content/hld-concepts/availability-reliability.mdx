@@ -1,0 +1,73 @@
+<Callout type="tldr">
+**Availability** = the fraction of time a system works (measured in "nines": 99.9% ≈ 8.8 hours downtime/year). **Reliability** = it works **correctly** over time. Achieve them with **redundancy** (no single point of failure), **failover**, **health checks**, and **graceful degradation**. Components in **series** multiply their availabilities (worse); components in **parallel** multiply their failure probabilities (better).
+</Callout>
+
+## Try the maths
+
+<NinesCalculator />
+
+| Availability | Downtime per year | per month |
+|---|---|---|
+| 99% (two nines) | 3.65 days | 7.3 hours |
+| 99.9% (three nines) | 8.76 hours | 43.8 minutes |
+| 99.99% (four nines) | 52.6 minutes | 4.4 minutes |
+| 99.999% (five nines) | 5.26 minutes | 26 seconds |
+
+<Callout type="think">
+For each box in your diagram ask: **"What happens when this dies?"** If the answer is "everything stops", it is a **single point of failure** (SPOF). Then decide: replicate it (active-active or active-passive), make clients tolerate its absence (fallbacks), or accept the risk and say so.
+</Callout>
+
+## SLA, SLO, SLI
+
+| Term | What | Example |
+|---|---|---|
+| **SLI** (indicator) | a measured number | % of requests that succeed in under 300 ms |
+| **SLO** (objective) | your internal target for an SLI | 99.9% over 30 days |
+| **SLA** (agreement) | a contract with penalties | 99.5%, else service credits |
+| **Error budget** | 100% − SLO | 0.1% ≈ 43 minutes/month you may "spend" on risky deploys |
+
+## Redundancy patterns
+
+<Flow title="Removing single points of failure" height={300}
+  nodes={[
+    { id: 'u', label: 'Users', kind: 'user', x: 80, y: 150 },
+    { id: 'lb1', label: 'LB (active)', kind: 'lb', x: 270, y: 90 },
+    { id: 'lb2', label: 'LB (standby)', kind: 'lb', x: 270, y: 210, sub: 'virtual IP failover' },
+    { id: 'a', label: 'App x3', kind: 'server', x: 490, y: 150, sub: 'across zones' },
+    { id: 'p', label: 'DB primary', kind: 'db', x: 720, y: 90 },
+    { id: 's', label: 'DB standby', kind: 'db', x: 720, y: 210, sub: 'sync replica' },
+  ]}
+  edges={['u-lb1', 'u~lb2', 'lb1-a', 'lb2~a', 'a-p', 'p-s:replication', 'a~s']}
+  scenarios={[{ name: 'Failures', steps: [
+    'u>lb1>a: Normal path. Every tier has at least two instances in different availability zones.',
+    '@lb2: Active LB dies: the standby takes over the virtual IP (keepalived/VRRP) or the cloud LB handles it for you.',
+    '@a: An app instance dies: health checks fail, the LB stops sending it traffic, autoscaling replaces it.',
+    'p>s: Primary DB dies: the synchronous standby is promoted (seconds to a minute). Clients reconnect.',
+  ] }]}
+/>
+
+| Pattern | How | Trade-off |
+|---|---|---|
+| Active-passive | standby takes over on failure | idle capacity, failover time |
+| Active-active | all instances serve traffic | must handle shared state / conflicts |
+| Multi-AZ | copies in separate data centres in one region | small latency cost |
+| Multi-region | copies in different regions | data replication lag, cost, complexity |
+
+<Deep title="Graceful degradation and fallbacks" level="Intermediate" open>
+Not every feature is equally important. If recommendations are down, show the page without them. If the payment provider is slow, queue the order and confirm later. Design **critical paths** to depend on as few components as possible and give every non-critical dependency a timeout and a fallback ([circuit breakers](/m/hld-concepts/fault-tolerance)).
+</Deep>
+
+<Deep title="MTBF, MTTR and why fast recovery wins" level="Advanced">
+Availability ≈ MTBF / (MTBF + MTTR). You can raise it by failing less often (MTBF) or recovering faster (MTTR). In practice, **reducing MTTR** (automated failover, quick rollbacks, good alerts, runbooks) is cheaper than preventing every failure. That's the core idea behind SRE practice.
+</Deep>
+
+<QA q="Three services each at 99.9% are called in sequence. What is the availability of the request?">
+0.999³ ≈ 99.7%, roughly 26 hours of downtime a year: worse than any one service. Reduce chain length, add caching/fallbacks, or make calls asynchronous.
+</QA>
+
+<Takeaways>
+- Nines measure availability; series multiply down, parallel multiply up.
+- Find and remove SPOFs with redundancy across zones.
+- SLOs and error budgets turn reliability into a managed number.
+- Fast recovery (MTTR) is as important as fewer failures.
+</Takeaways>

@@ -1,0 +1,61 @@
+<Callout type="tldr">
+A **forward proxy** sits in front of **clients** (hides them: corporate proxies, VPNs). A **reverse proxy** sits in front of **servers** (hides them: TLS termination, caching, compression, load balancing). An **API gateway** is a reverse proxy specialised for APIs: **authentication, rate limiting, routing to microservices, request aggregation, versioning, observability**. A **BFF** (Backend for Frontend) is a gateway tailored to one client type.
+</Callout>
+
+<Flow title="Forward proxy vs reverse proxy" height={260}
+  nodes={[
+    { id: 'c1', label: 'Employee laptop', kind: 'client', x: 90, y: 70 },
+    { id: 'fp', label: 'Forward proxy', kind: 'gateway', x: 300, y: 70, sub: 'hides clients' },
+    { id: 'net', label: 'Internet', kind: 'external', x: 520, y: 140 },
+    { id: 'rp', label: 'Reverse proxy', kind: 'gateway', x: 720, y: 140, sub: 'hides servers' },
+    { id: 's1', label: 'App servers', kind: 'server', x: 900, y: 140 },
+  ]}
+  edges={['c1-fp', 'fp-net', 'net-rp', 'rp-s1']}
+  scenarios={[{ name: 'Request path', steps: ['c1>fp: The company forward proxy filters and logs outbound traffic; websites see the proxy\'s IP, not the laptop\'s.', 'fp>net>rp: The request reaches the site\'s reverse proxy, the only public entry.', 'rp>s1: The reverse proxy terminates TLS, maybe serves from cache, and forwards to a private server.'] }]}
+/>
+
+## What an API gateway does
+
+<Flow title="API gateway in a microservice system" height={320}
+  nodes={[
+    { id: 'web', label: 'Web app', kind: 'client', x: 90, y: 90 },
+    { id: 'mob', label: 'Mobile app', kind: 'mobile', x: 90, y: 230 },
+    { id: 'gw', label: 'API Gateway', kind: 'gateway', x: 340, y: 160, sub: 'auth, limits, routing' },
+    { id: 'u', label: 'User svc', kind: 'service', x: 640, y: 50 },
+    { id: 'o', label: 'Order svc', kind: 'service', x: 640, y: 160 },
+    { id: 'p', label: 'Payment svc', kind: 'service', x: 640, y: 270 },
+    { id: 'auth', label: 'Auth / IdP', kind: 'lock', x: 340, y: 300 },
+  ]}
+  edges={['web-gw', 'mob-gw', 'gw-u:/users', 'gw-o:/orders', 'gw-p:/payments', 'gw~auth:validate JWT']}
+  scenarios={[{ name: 'GET /orders/42', steps: ['mob>gw: Mobile calls one host: api.example.com.', 'gw>auth: Gateway validates the JWT (or calls the IdP), checks the rate limit for this API key.', 'gw>o: Routes /orders/* to the Order service, adds X-Request-Id and user headers.', 'gw>u: For an aggregated screen, it may fan out to several services and combine the responses.'] }]}
+/>
+
+| Responsibility | Why at the gateway |
+|---|---|
+| Authentication / token validation | done once, services trust the gateway (and verify signatures if zero-trust) |
+| Rate limiting & quotas | protect every service uniformly |
+| Routing & versioning | `/v1/orders` vs `/v2/orders`, canary splits |
+| Request aggregation | one mobile call instead of five |
+| TLS termination, compression, CORS | central configuration |
+| Observability | request ids, access logs, metrics in one place |
+
+<Callout type="warn" title="Keep business logic out of the gateway">
+A gateway full of business rules becomes a distributed monolith that every team must change. Keep it to cross-cutting concerns; put domain logic in services. If web and mobile need very different shapes of data, use separate **BFFs** owned by each frontend team.
+</Callout>
+
+<Deep title="Gateway vs load balancer vs service mesh" level="Intermediate">
+- **Load balancer:** spreads traffic for one service.
+- **API gateway:** north-south traffic (clients → system), API-level concerns.
+- **Service mesh** (Istio, Linkerd with Envoy sidecars): east-west traffic (service → service): mTLS, retries, timeouts, circuit breaking, traffic shifting, without code changes.
+Products overlap (Envoy can be all three), but the roles are distinct.
+</Deep>
+
+<QA q="Isn't the gateway a single point of failure and a bottleneck?">
+It's stateless, so run many instances behind an L4 load balancer across zones and autoscale it. Keep it fast (no heavy logic), and cache auth decisions briefly.
+</QA>
+
+<Takeaways>
+- Forward proxy hides clients; reverse proxy hides servers.
+- API gateway = reverse proxy + auth, limits, routing, aggregation, observability.
+- No business logic in gateways; use BFFs for client-specific shaping.
+</Takeaways>

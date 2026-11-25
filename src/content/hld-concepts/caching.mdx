@@ -1,0 +1,81 @@
+<Callout type="tldr">
+Caching keeps hot data in fast storage (memory) so you avoid slow work (DB queries, network calls). Choose a **pattern** (cache-aside is the default; read-through, write-through, write-behind, write-around), an **eviction policy** (LRU/LFU/TTL), and an **invalidation strategy** (TTL + delete on write). Then defend against the classic failures: **stampedes, penetration, hot keys, stale data and cache outages**.
+</Callout>
+
+<Callout type="analogy">
+Keeping the 20 spices you use daily on the kitchen counter instead of walking to the store room every time. The counter is small (memory is limited), so you keep what you use most (eviction), and when you buy a fresh bottle you throw out the old one (invalidation).
+</Callout>
+
+## Where caches live
+
+| Layer | Example | Caches |
+|---|---|---|
+| Client / browser | HTTP cache, service worker | static assets, API responses with Cache-Control |
+| CDN / edge | Cloudflare, CloudFront | images, video, JS, cacheable API responses |
+| Reverse proxy | NGINX, Varnish | whole pages |
+| Application (local) | Caffeine, Guava | per-instance hot objects (fast, but not shared) |
+| Distributed | Redis, Memcached | shared across instances: sessions, objects, counters |
+| Database | buffer pool, query cache | pages, index blocks |
+
+## Caching patterns
+
+<Flow title="Cache-aside (lazy loading), the default" height={280}
+  nodes={[
+    { id: 'app', label: 'App', kind: 'server', x: 120, y: 140 },
+    { id: 'c', label: 'Redis', kind: 'cache', x: 460, y: 50 },
+    { id: 'db', label: 'Database', kind: 'db', x: 460, y: 230 },
+  ]}
+  edges={['app-c', 'app-db']}
+  scenarios={[
+    { name: 'Read hit', steps: ['app>c: GET user:42 from cache.', 'c>app: Hit: return it. DB never touched.'] },
+    { name: 'Read miss', steps: ['app>c: GET user:42: miss.', 'app>db: Read from the database.', 'app>c: SET user:42 with a TTL, then return it.'] },
+    { name: 'Write', steps: ['app>db: Write to the database first (source of truth).', 'app>c: DELETE user:42 from the cache (invalidate). The next read reloads fresh data.'] },
+  ]}
+/>
+
+| Pattern | Read path | Write path | Pros | Cons |
+|---|---|---|---|---|
+| **Cache-aside** | app checks cache, loads DB on miss | app writes DB, deletes cache | simple, cache failure ≠ outage | first read slow; race windows |
+| Read-through | cache loads from DB itself | (usually with write-through) | app code simpler | cache library must know the DB |
+| **Write-through** | cache | write cache and DB synchronously | cache always fresh | slower writes, caches unread data |
+| **Write-behind (back)** | cache | write cache, flush DB asynchronously | very fast writes, batching | data loss if cache dies |
+| Write-around | cache-aside reads | write DB only | doesn't pollute cache with write-once data | first read after write misses |
+
+<Callout type="think">
+For each piece of data ask: **(1) How stale can it be?** (sets the TTL), **(2) Read/write ratio?** (high reads → cache it), **(3) What happens on a miss storm?** (protect the DB), **(4) What if the cache is down?** (DB must survive, or degrade).
+</Callout>
+
+## Why "delete on write" instead of "update on write"?
+
+Two concurrent writers updating the cache can leave it with the **older** value (A writes DB=1, B writes DB=2, B updates cache=2, A updates cache=1 → stale forever). Deleting is idempotent: the next reader loads the current DB value. A residual race remains (a slow reader can re-populate an old value), handled with short TTLs, **delayed double delete**, or **CDC-based invalidation**. See [cache and DB consistency](/m/deep-dive/cache-db-consistency).
+
+## Eviction and expiry
+
+- **TTL:** every key expires; bounds staleness. Add **jitter** so keys don't all expire at once.
+- **LRU / LFU / W-TinyLFU** when memory is full (Redis `maxmemory-policy allkeys-lru`). See the [LRU lesson](/m/lld/lru-cache).
+
+## Failure modes and defences
+
+| Problem | What happens | Defence |
+|---|---|---|
+| **Stampede / thundering herd** | hot key expires, thousands of requests hit the DB | request coalescing (single flight), locks, early probabilistic refresh, stale-while-revalidate |
+| **Penetration** | requests for keys that don't exist always miss | cache negative results briefly, Bloom filter of valid ids |
+| **Avalanche** | many keys expire together or the cache restarts | TTL jitter, warm-up, multi-level caches, rate-limit DB |
+| **Hot key** | one key overloads one cache shard | local in-process cache, replicate the key, split it |
+| **Stale data** | cache disagrees with DB | delete on write, TTL, CDC invalidation |
+| **Cache down** | all traffic hits the DB | circuit breaker, serve degraded, DB capacity headroom |
+
+<JavaFile path="hld/caching/Demo.java" title="Stampede: naive cache-aside vs request coalescing" />
+
+The demo fires 500 concurrent requests at a cold key: naive cache-aside sends **50 queries** to the database (one per thread in the pool); request coalescing sends **1**.
+
+<Deep title="Redis essentials for interviews" level="Intermediate">
+Single-threaded command execution (atomic operations), data structures (strings, hashes, lists, sets, **sorted sets** for leaderboards, streams, HyperLogLog, geo), TTLs, Lua scripts for atomic multi-step logic, persistence (RDB snapshots, AOF), replication + Sentinel for failover, **Redis Cluster** with 16,384 hash slots for sharding. Memcached: simpler, multi-threaded, pure cache with LRU.
+</Deep>
+
+<Takeaways>
+- Cache-aside + TTL + delete-on-write is the default.
+- Choose write patterns by freshness vs write speed vs durability.
+- Defend against stampede, penetration, avalanche, hot keys.
+- The DB must survive (or the app degrade) when the cache fails.
+</Takeaways>

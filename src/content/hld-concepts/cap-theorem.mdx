@@ -1,0 +1,59 @@
+<Callout type="tldr">
+**CAP:** when a **network partition** happens (P), a distributed data store must choose between **Consistency** (every read sees the latest write, or errors) and **Availability** (every request gets a non-error response, possibly stale). You can't avoid partitions, so the real choice is **CP vs AP during a partition**. **PACELC** adds the everyday trade-off: **E**lse (no partition), choose **L**atency or **C**onsistency.
+</Callout>
+
+## See the choice
+
+<CapTriangle />
+
+## How to think about it
+
+<Callout type="think">
+For each piece of data, ask: **"What is worse for the business: a wrong (stale) answer, or no answer?"**
+- Account balance, inventory count for the last item, seat booking, leader election → **wrong is worse** → CP.
+- Like counts, product reviews, social feeds, DNS, shopping cart contents → **no answer is worse** → AP with eventual consistency.
+
+Different parts of the same system often choose differently.
+</Callout>
+
+## Precise definitions (they're narrower than people think)
+
+| Letter | CAP meaning |
+|---|---|
+| C | **Linearizability**: the system behaves as if there's one copy of the data and every operation happens instantly at some point between its start and end |
+| A | every request to a **non-failed** node gets a non-error response (no time bound) |
+| P | the system keeps working when messages between nodes are lost |
+
+<Callout type="warn" title="Common misunderstandings">
+- "Pick 2 of 3" is misleading: P is not optional in a distributed system. You pick C or A **only while partitioned**.
+- CA systems don't really exist across a network; a single-node database is "CA" only because it isn't distributed.
+- CAP's C is not ACID's C (ACID's C is about invariants/constraints).
+- Real systems are tunable: Cassandra with QUORUM reads and writes behaves more CP; with ONE, more AP.
+</Callout>
+
+## PACELC
+
+| System | If Partition | Else |
+|---|---|---|
+| DynamoDB / Cassandra (default) | A | L (low latency, eventual consistency) |
+| MongoDB (majority) | C | C |
+| PostgreSQL with sync replica | C | C (pays latency for sync replication) |
+| Google Spanner | C | C (uses TrueTime, pays a few ms) |
+| Redis (async replication) | A (may lose acked writes on failover) | L |
+
+<Deep title="Example: designing the same e-commerce site" level="Intermediate" open>
+- **Inventory reservation** for a flash sale: CP. Better to show "try again" than to sell 101 of 100 items.
+- **Product catalogue and reviews:** AP. A review appearing 2 seconds late harms nobody.
+- **Shopping cart:** AP with merge on conflict (Amazon's Dynamo paper: a deleted item may reappear, which is less harmful than a cart that won't load).
+- **Payments ledger:** CP with strong transactions.
+</Deep>
+
+<QA q="Is Kafka CP or AP?">
+Configurable. With `acks=all`, `min.insync.replicas=2` and unclean leader election disabled, it refuses writes when too few replicas are in sync (CP-like). With `acks=1` and unclean elections allowed, it stays available but can lose data on failover (AP-like).
+</QA>
+
+<Takeaways>
+- Partitions happen; choose C or A for each kind of data.
+- PACELC: without partitions you still trade latency for consistency.
+- Real systems are tunable and mix choices per feature.
+</Takeaways>

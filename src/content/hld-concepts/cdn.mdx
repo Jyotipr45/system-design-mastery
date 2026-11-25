@@ -1,0 +1,56 @@
+<Callout type="tldr">
+A **CDN** (Content Delivery Network) is a global network of **edge servers** that cache content close to users, cutting latency (shorter round trips) and offloading your origin. Use it for static assets, images, video segments and cacheable API responses. Know **pull vs push**, **cache keys**, **TTL and Cache-Control**, **invalidation/versioned URLs**, and that CDNs also give **DDoS protection and TLS termination**.
+</Callout>
+
+<Flow title="Pull CDN: cache miss then hit" height={290}
+  nodes={[
+    { id: 'u1', label: 'User in Pune', kind: 'user', x: 90, y: 70 },
+    { id: 'u2', label: 'User in Mumbai', kind: 'user', x: 90, y: 220 },
+    { id: 'e', label: 'Edge (Mumbai PoP)', kind: 'cdn', x: 400, y: 145 },
+    { id: 'shield', label: 'Origin shield', kind: 'cdn', x: 640, y: 145, sub: 'regional cache' },
+    { id: 'o', label: 'Origin (S3/app)', kind: 'storage', x: 880, y: 145, sub: 'us-east-1' },
+  ]}
+  edges={['u1-e', 'u2-e', 'e-shield', 'shield-o']}
+  scenarios={[
+    { name: 'First request (miss)', steps: ['u1>e: GET /img/banner.v42.webp goes to the nearest PoP (via anycast/GeoDNS).', 'e>shield: Edge miss: ask the regional shield (reduces origin load across many PoPs).', 'shield>o: Shield miss: fetch from the origin across the ocean (~200 ms).', 'o>shield>e>u1: The response is cached at each layer per its Cache-Control TTL.'] },
+    { name: 'Next request (hit)', steps: ['u2>e: Another user nearby asks for the same file.', 'e>u2: Served from the edge in ~10 ms. The origin never sees it.'] },
+  ]}
+/>
+
+## Pull vs push
+
+| | Pull (origin pull) | Push |
+|---|---|---|
+| How | edge fetches from origin on first miss | you upload content to the CDN ahead of time |
+| Good for | most websites, unpredictable access | large files, known releases (video, game patches) |
+| Downside | first user per PoP pays the miss | you manage uploads and storage |
+
+## Controlling caching
+
+- `Cache-Control: public, max-age=31536000, immutable` for **fingerprinted** assets (`app.3f9a1c.js`): cache forever, change the URL to update.
+- `Cache-Control: max-age=60, stale-while-revalidate=300` for semi-dynamic content.
+- `private` / `no-store` for user-specific or sensitive responses.
+- **Cache key:** URL by default; add only the headers/cookies/query params that actually change the response, or the hit rate collapses.
+
+<Callout type="tip" title="Versioned URLs beat invalidation">
+Purging content across hundreds of PoPs takes time and is rate-limited. Putting a version or content hash in the filename means a deploy simply references new URLs; old ones expire naturally. Use purge for mistakes and legal takedowns.
+</Callout>
+
+<Deep title="What else CDNs do" level="Intermediate" open>
+- TLS termination near the user (faster handshakes).
+- DDoS absorption and WAF rules at the edge.
+- Image optimisation (resize, WebP/AVIF) on the fly.
+- Edge compute (Cloudflare Workers, Lambda@Edge) for auth checks, A/B routing, personalisation.
+- Video: HLS/DASH segments cached per bitrate (see [YouTube](/m/hld-problems/youtube) and [Netflix Open Connect](/m/hld-problems/netflix)).
+</Deep>
+
+<QA q="How do you serve private files (paid videos) through a CDN?">
+Signed URLs or signed cookies with short expiry: the edge validates the signature without calling the origin, so only authorised users can fetch, while content is still cached.
+</QA>
+
+<Takeaways>
+- Edge caches cut latency and origin load.
+- Pull for most cases, push for large known content.
+- Long TTL + fingerprinted URLs; careful cache keys.
+- CDNs also provide TLS, DDoS protection and edge compute.
+</Takeaways>
