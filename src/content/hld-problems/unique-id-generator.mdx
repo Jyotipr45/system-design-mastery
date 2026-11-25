@@ -1,0 +1,55 @@
+<Callout type="tldr">
+Distributed systems need IDs that are **unique without coordination**, often **roughly time-sortable** and **64-bit** for index efficiency. Options: **UUID** (128-bit, random, no coordination, not sortable; UUIDv7 is time-ordered), **DB auto-increment / ticket servers** (simple, a bottleneck), **range allocation**, and **Snowflake** (timestamp + machine id + sequence, 64 bits, sortable, ~4M ids/s per machine). Handle **clock skew** and **machine id assignment**.
+</Callout>
+
+## Requirements
+
+- Unique across all servers, forever.
+- 64-bit numeric, sortable by creation time (useful for feeds, pagination, sharding).
+- 10K+ ids/second per service, low latency, highly available (no single point of failure).
+
+## Options compared
+
+| Approach | Size | Sortable | Coordination | Throughput | Issues |
+|---|---|---|---|---|---|
+| UUIDv4 | 128-bit | no | none | unlimited | big indexes, random inserts fragment B-trees |
+| UUIDv7 / ULID | 128-bit | yes (ms) | none | unlimited | still 128-bit |
+| DB auto-increment | 64-bit | yes | central DB | DB-limited | SPOF, cross-shard uniqueness |
+| Ticket servers (Flickr) | 64-bit | yes | 2 DBs with odd/even | moderate | operational burden |
+| Range allocation | 64-bit | roughly | lease ranges from ZooKeeper/DB | high | gaps on restart (fine) |
+| **Snowflake** | 64-bit | yes (ms) | machine ids only | ~4M/s per node | clock skew, machine id assignment |
+
+## Snowflake layout
+
+| Bits | Field | Meaning |
+|---|---|---|
+| 1 | sign | always 0 |
+| 41 | timestamp | ms since a custom epoch → ~69 years |
+| 10 | machine id | 1,024 generators (often 5 datacenter + 5 worker) |
+| 12 | sequence | 4,096 ids per ms per machine |
+
+<JavaFile path="hld/idgen/Demo.java" title="Snowflake generator (thread-safe) and base62" />
+
+<Callout type="think">
+Ask: **"Do I need ordering? 64-bit or is 128 fine? Can I tolerate a coordination service?"** For most microservices, UUIDv7 is the zero-ops answer. For high-volume, 64-bit sortable keys (tweets, messages, orders), Snowflake. For short user-facing codes, range allocation + base62.
+</Callout>
+
+## Deep dives
+
+<Deep title="Clock skew and NTP jumps" level="Advanced" open>
+If the clock moves **backwards** (NTP correction, VM migration), a naive generator could issue duplicate ids. Options: refuse and error (demo), wait until the clock catches up if the skew is small, or keep a logical "last timestamp" and keep incrementing from it. Monitor skew; disable large backward NTP steps (slew instead).
+</Deep>
+
+<Deep title="Assigning machine ids" level="Intermediate">
+Static config per host (fragile with autoscaling); a coordination service (ZooKeeper sequential nodes, etcd leases) handing out ids on startup; Kubernetes StatefulSet ordinals; or derived from IP with collision checks. Leases must be released on shutdown and expired on crash.
+</Deep>
+
+<Deep title="Leaking information" level="Advanced">
+Sequential/time-based ids reveal creation time and volume (competitors can estimate your order count). For public ids, encrypt/permute them or expose a separate random public id.
+</Deep>
+
+<Takeaways>
+- UUID for zero coordination; Snowflake for 64-bit sortable ids.
+- 41 time + 10 machine + 12 sequence bits.
+- Guard against clock skew; manage machine ids with leases.
+</Takeaways>

@@ -1,0 +1,64 @@
+<Callout type="tldr">
+Designing a distributed key-value store (Dynamo, Cassandra, Riak) combines most distributed-systems ideas: **consistent hashing** to partition, **replication** to N nodes, **tunable quorums** (R, W), **vector clocks** or last-write-wins for conflicts, **hinted handoff, read repair and Merkle-tree anti-entropy** for healing, **gossip** for membership and failure detection, and an **LSM-tree** storage engine on each node.
+</Callout>
+
+## 1. Requirements
+
+- `put(key, value)`, `get(key)`, delete; values up to ~1 MB.
+- Horizontal scale to petabytes and millions of ops/s; always writable (AP), tunable consistency.
+- Survive node, rack and datacenter failures; low latency (single-digit ms).
+
+## 2. Architecture
+
+<Flow title="Dynamo-style write path" height={360}
+  nodes={[
+    { id: 'c', label: 'Client', kind: 'client', x: 80, y: 180 },
+    { id: 'co', label: 'Coordinator', kind: 'server', x: 290, y: 180, sub: 'any node' },
+    { id: 'n1', label: 'Replica A', kind: 'db', x: 560, y: 60 },
+    { id: 'n2', label: 'Replica B', kind: 'db', x: 560, y: 180 },
+    { id: 'n3', label: 'Replica C', kind: 'db', x: 560, y: 300, sub: 'down' },
+    { id: 'h', label: 'Node D', kind: 'db', x: 820, y: 300, sub: 'holds hint for C' },
+  ]}
+  edges={['c-co', 'co-n1', 'co-n2', 'co~n3', 'co-h:hinted handoff']}
+  scenarios={[
+    { name: 'Write (N=3, W=2)', steps: ['c>co: put(user:42, v). Any node can coordinate; it hashes the key onto the ring.', 'co>n1: Send to the 3 replicas in the key\'s preference list.', 'co>n2: Wait for W=2 acknowledgements, then reply success.', 'co>h: Replica C is down: node D stores the write with a hint and forwards it when C recovers (sloppy quorum).'] },
+    { name: 'Read (R=2)', steps: ['co>n1: Ask replicas, wait for R=2 replies.', 'co>n2: If versions differ, return the newest (or all siblings if concurrent) and READ REPAIR the stale replica.'] },
+  ]}
+/>
+
+## 3. Building blocks
+
+| Problem | Technique | Lesson |
+|---|---|---|
+| Partitioning | consistent hashing + virtual nodes | [Consistent hashing](/m/hld-concepts/consistent-hashing) |
+| High availability | replicate to N clockwise nodes across racks/DCs | [Replication](/m/hld-concepts/replication) |
+| Consistency tuning | quorum R + W > N | [Quorum](/m/hld-concepts/quorum-gossip-heartbeat) |
+| Concurrent writes | vector clocks (siblings) or LWW timestamps | below |
+| Temporary failures | sloppy quorum + hinted handoff | |
+| Permanent divergence | Merkle trees anti-entropy | |
+| Membership / failure detection | gossip + phi-accrual | |
+| Storage engine | commit log + memtable + SSTables + Bloom filters + compaction | [Indexing](/m/hld-concepts/database-indexing) |
+
+<Deep title="Conflict resolution: vector clocks vs last-write-wins" level="Advanced" open>
+**Vector clock:** a map {node → counter} attached to each value. If clock X ≥ Y in every entry, X supersedes Y; if neither dominates, the writes were **concurrent** and both versions (siblings) are returned to the client to merge (Amazon's cart unions items). **Last-write-wins (Cassandra):** each write carries a timestamp; the highest wins. Simple, but concurrent writes silently lose data and clock skew matters. CRDTs are a third option for specific data types.
+</Deep>
+
+<Deep title="Write and read path on one node (LSM)" level="Advanced">
+Write: append to the commit log (durability), insert into the memtable, ack. Flush full memtables to immutable SSTables. Read: memtable, then SSTables newest-first, skipping files via Bloom filters; compaction merges files and purges tombstones after a grace period (to avoid resurrecting deleted data).
+</Deep>
+
+<Deep title="Your in-process version" level="Beginner">
+The [KV store with TTL LLD](/m/lld/kv-store-ttl) is the single-node core (map, expiry, CAS). This HLD distributes it.
+</Deep>
+
+## 4. Trade-offs to state
+
+- AP by default with tunable consistency (QUORUM gives read-your-writes in practice).
+- LWW is simple but lossy; vector clocks preserve data but push merging to clients.
+- Sloppy quorums improve availability but weaken the R + W > N guarantee.
+
+<Takeaways>
+- Ring partitioning, N replicas, tunable R/W.
+- Conflict resolution and self-healing (hints, read repair, Merkle trees).
+- Gossip for membership; LSM storage per node.
+</Takeaways>

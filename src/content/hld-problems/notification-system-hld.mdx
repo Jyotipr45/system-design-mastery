@@ -1,0 +1,86 @@
+<Callout type="tldr">
+A notification platform accepts **events from many services** and delivers **push, SMS, email and in-app** messages reliably at scale. Core design: an **ingestion API** → **validation, preferences, templating** → **per-channel queues** → **channel workers** calling third-party providers (APNs/FCM, Twilio, SES) with **retries, rate limits and dedup** → **delivery tracking**. Channels are isolated (bulkheads) so a slow SMS vendor doesn't delay emails.
+</Callout>
+
+## 1. Requirements
+
+<Cards>
+<Card title="Functional" icon="✅">
+- Send transactional (OTP, order updates) and marketing notifications.
+- Channels: push (iOS/Android), SMS, email, in-app.
+- User preferences / opt-outs, quiet hours, templates, scheduling.
+- Delivery status tracking.
+</Card>
+<Card title="Non-functional" icon="⚙️">
+- 10M notifications/day, bursts of 1M within minutes (campaigns).
+- OTPs delivered within seconds; marketing can lag.
+- At-least-once with dedup (no duplicate SMS charges or spam).
+- Provider failures must not lose messages.
+</Card>
+</Cards>
+
+## 2. Estimates
+
+10M/day ≈ 120/s average; campaigns spike to 10K+/s. Storage for logs: 10M × 1 KB ≈ 10 GB/day → 30-day hot retention ~300 GB.
+
+## 3. Architecture
+
+<Flow title="Notification platform" height={380}
+  nodes={[
+    { id: 'svc', label: 'Product services', kind: 'service', x: 80, y: 190 },
+    { id: 'api', label: 'Notification API', kind: 'gateway', x: 260, y: 190, sub: 'auth, validate, idempotency' },
+    { id: 'pref', label: 'Prefs + templates', kind: 'db', x: 260, y: 330 },
+    { id: 'k', label: 'Kafka', kind: 'stream', x: 450, y: 190, sub: 'priority topics' },
+    { id: 'pq', label: 'push queue', kind: 'queue', x: 640, y: 70 },
+    { id: 'sq', label: 'sms queue', kind: 'queue', x: 640, y: 190 },
+    { id: 'eq', label: 'email queue', kind: 'queue', x: 640, y: 310 },
+    { id: 'fcm', label: 'APNs / FCM', kind: 'external', x: 880, y: 70 },
+    { id: 'tw', label: 'SMS providers', kind: 'external', x: 880, y: 190 },
+    { id: 'ses', label: 'SES / SendGrid', kind: 'external', x: 880, y: 310 },
+  ]}
+  edges={['svc-api', 'api-pref', 'api-k', 'k-pq', 'k-sq', 'k-eq', 'pq-fcm', 'sq-tw', 'eq-ses']}
+  scenarios={[{ name: 'Order shipped', steps: [
+    'svc>api: Order service sends {userId, event: ORDER_SHIPPED, data, idempotencyKey}.',
+    'api>pref: Resolve user preferences, devices, locale; render templates per channel.',
+    'api>k: Publish to Kafka (high-priority topic for OTPs, low for marketing) and return 202.',
+    'k>pq: A router fans out one message per enabled channel into per-channel queues.',
+    'sq>tw: SMS workers call providers with rate limits, retries with backoff and failover between vendors.',
+    'eq>ses: Email workers batch sends; provider webhooks (delivered, bounced) update the status store.',
+  ] }]}
+/>
+
+## 4. Data model
+
+| Store | Content |
+|---|---|
+| `user_preferences` (SQL) | user, channel, category, opted_in, quiet hours |
+| `devices` | user → push tokens per device (cleanup invalid tokens on provider error) |
+| `templates` | (event, channel, locale) → subject/body with placeholders, versioned |
+| `notification_log` (Cassandra/Dynamo) | id, user, channel, status timeline; partition by user, TTL |
+| `dedup` (Redis) | idempotency keys with TTL |
+
+## 5. Deep dives
+
+<Deep title="Reliability: no loss, no spam" level="Intermediate" open>
+- API writes to Kafka before acknowledging (or uses an outbox) → no loss.
+- Consumers commit offsets after the provider accepts → at-least-once.
+- Dedup by `(idempotencyKey, channel)` in Redis before sending → avoids duplicates on redelivery.
+- Retry transient errors with backoff + jitter; permanent errors (invalid number, uninstalled app) → mark failed, clean up tokens.
+- Dead-letter queue + alerting for anything exhausted.
+</Deep>
+
+<Deep title="Priorities and campaigns" level="Advanced">
+Separate topics/queues per priority so a 5M-user marketing blast never delays OTPs. Campaigns are expanded by a batch job into per-user messages at a controlled rate (respect provider throughput limits and user frequency caps). Schedule-time delivery uses a delay queue or a scheduler that publishes at the right time (time-zone aware).
+</Deep>
+
+<Deep title="Rate limits everywhere" level="Advanced">
+Per-provider limits (Twilio messages/s), per-user caps (max 3 marketing pushes/day), and per-sender quotas for internal services. Use [distributed rate limiting](/m/hld-problems/rate-limiter-hld) in the workers.
+</Deep>
+
+See the in-process version in the [Notification System LLD](/m/lld/notification-system).
+
+<Takeaways>
+- Ingest → preferences/templates → Kafka → per-channel queues → provider workers.
+- At-least-once + dedup; retries vs permanent failures; DLQs.
+- Isolate channels and priorities; rate-limit providers and users.
+</Takeaways>

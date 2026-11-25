@@ -1,0 +1,64 @@
+<Callout type="tldr">
+A distributed rate limiter enforces limits across a **fleet** of servers. Put it in the **API gateway / middleware**, keep counters in a **shared Redis** cluster updated by **atomic Lua scripts**, load **rules** from a config service, return **429 with Retry-After**, and decide **fail-open vs fail-closed** if Redis is unavailable. For multi-region, use per-region budgets or approximate sync.
+</Callout>
+
+## 1. Requirements
+
+- Limit requests per user / API key / IP per endpoint (e.g. 100/min free, 1,000/min pro).
+- Accurate across many gateway instances; low added latency (under 2 ms).
+- Configurable rules without redeploys; informative responses.
+- Highly available: the limiter must not become the outage.
+
+## 2. Estimates
+
+1M requests/s peak through gateways → 1M Redis operations/s → a Redis Cluster with ~10 to 20 shards (each 100K ops/s), keys sharded by client id. Memory: 10M active clients × ~100 bytes ≈ 1 GB.
+
+## 3. Architecture
+
+<Flow title="Distributed rate limiting" height={340}
+  nodes={[
+    { id: 'c', label: 'Clients', kind: 'user', x: 80, y: 170 },
+    { id: 'lb', label: 'LB', kind: 'lb', x: 240, y: 170 },
+    { id: 'g1', label: 'Gateway 1', kind: 'gateway', x: 420, y: 90 },
+    { id: 'g2', label: 'Gateway N', kind: 'gateway', x: 420, y: 250 },
+    { id: 'r', label: 'Redis Cluster', kind: 'cache', x: 680, y: 170, sub: 'buckets, Lua' },
+    { id: 'rules', label: 'Rules service', kind: 'db', x: 680, y: 40, sub: 'limits per plan/route' },
+    { id: 's', label: 'Backend services', kind: 'service', x: 880, y: 280 },
+  ]}
+  edges={['c-lb', 'lb-g1', 'lb-g2', 'g1-r:EVALSHA', 'g2-r', 'g1~rules:cached', 'g2~rules', 'g1-s', 'g2-s']}
+  scenarios={[
+    { name: 'Allowed', steps: ['c>lb>g1: Request with API key K hits any gateway.', 'g1>rules: The rule for (plan=free, route=/search) is read from a local cache refreshed every 30s.', 'g1>r: One atomic Lua call: refill and take a token from bucket rl:K:/search.', 'g1>s: Tokens left: forward, adding X-RateLimit-Remaining.'] },
+    { name: 'Limited', steps: ['g2>r: Bucket empty.', '@g2: Return 429 Too Many Requests with Retry-After. The backend never sees the request.'] },
+  ]}
+/>
+
+## 4. Algorithm choice
+
+| Algorithm | Redis implementation |
+|---|---|
+| Token bucket | hash {tokens, ts} + Lua refill/take (see [concept lesson](/m/hld-concepts/rate-limiting)) |
+| Fixed window | `INCR rl:K:202611271005` + `EXPIRE 60` |
+| Sliding window log | sorted set of timestamps: `ZREMRANGEBYSCORE`, `ZCARD`, `ZADD` in Lua |
+| Sliding window counter | two fixed-window counters, weighted |
+
+## 5. Deep dives
+
+<Deep title="Latency and Redis load" level="Advanced" open>
+- One round trip per request using EVALSHA; pipeline when checking several rules.
+- **Local pre-limiting:** each gateway allows up to limit/N locally and only consults Redis near the threshold, or batches decrements (e.g. reserve 10 tokens at a time). Trades accuracy for far fewer Redis calls.
+- Hot keys (one giant customer): shard the bucket into sub-buckets.
+</Deep>
+
+<Deep title="Failure handling" level="Advanced">
+If Redis is slow or down: **fail open** (allow traffic, rely on autoscaling and backend protection) for most APIs; **fail closed** for expensive or security-sensitive endpoints (login, SMS sending). Use a short timeout (a few ms) and a circuit breaker around the limiter itself.
+</Deep>
+
+<Deep title="Multi-region" level="Advanced">
+Keep a Redis per region and split the global limit across regions (by traffic share), or sync counters asynchronously (CRDT-style G-counters) and accept small overshoots. Strict global limits across regions cost cross-region latency on every request, rarely worth it.
+</Deep>
+
+<Takeaways>
+- Enforce at the gateway; shared Redis with atomic Lua.
+- Rules from config, 429 + Retry-After.
+- Local pre-limiting for scale; fail-open vs fail-closed by endpoint.
+</Takeaways>

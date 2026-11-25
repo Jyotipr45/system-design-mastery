@@ -1,0 +1,115 @@
+<Callout type="tldr">
+A URL shortener maps a short code to a long URL. It's **extremely read-heavy** (100:1), so the design centres on **fast redirects** (cache + CDN + a key-value lookup) and **unique code generation** (base62 of a unique ID from a counter/Snowflake/range allocator, or a hash with collision checks). Analytics are recorded **asynchronously**.
+</Callout>
+
+## 1. Requirements
+
+<Cards>
+<Card title="Functional" icon="✅">
+- Create a short URL for a long URL (optional custom alias, optional expiry).
+- Redirect `GET /{code}` to the long URL.
+- Basic click analytics per code.
+</Card>
+<Card title="Non-functional" icon="⚙️">
+- Redirects: very low latency (under 50 ms), highly available.
+- Codes never collide; not easily guessable (optional).
+- Scale: 100M new URLs/month, 100:1 read:write.
+</Card>
+</Cards>
+
+## 2. Estimates
+
+| Quantity | Calculation | Result |
+|---|---|---|
+| Writes | 100M / month ÷ 2.5M s | **~40/s** (peak ~200/s) |
+| Reads | 100 × writes | **~4,000/s** (peak ~20K/s) |
+| Storage | 100M × 12 months × 5 years × 500 B | **~3 TB** over 5 years |
+| Code space | 6 billion URLs → base62 with 7 chars = 3.5 trillion | **7 characters** is plenty |
+| Cache | 20% of daily reads' URLs × 500 B | a few GB: fits in Redis |
+
+## 3. API
+
+```http
+POST /v1/urls
+Content-Type: application/json
+Idempotency-Key: 6f1c...
+{ "longUrl": "https://example.com/very/long/path?x=1", "customAlias": "jyoti-cv", "expiresAt": "2027-01-01T00:00:00Z" }
+
+201 Created
+{ "code": "aZ3k9Qx", "shortUrl": "https://sho.rt/aZ3k9Qx" }
+
+GET /aZ3k9Qx   ->   301 Moved Permanently (or 302)   Location: https://example.com/very/long/path?x=1
+```
+
+<Callout type="tip" title="301 or 302?">
+**301** (permanent) lets browsers and CDNs cache the redirect: fastest, least load, but you lose analytics for repeat clicks. **302** (temporary) makes every click hit you: accurate analytics. Bitly-style services use 301 for speed or 302 when analytics matter; say which you pick and why.
+</Callout>
+
+## 4. Data model
+
+| Table `urls` | Type | Notes |
+|---|---|---|
+| code | string (PK) | 7-char base62 |
+| long_url | text | |
+| user_id | id | nullable |
+| created_at, expires_at | timestamp | |
+
+Access pattern is pure key lookup → a key-value store (DynamoDB, Cassandra) or a sharded SQL table keyed by `code`. Analytics go to a separate append-only store.
+
+## 5. Architecture
+
+<Flow title="URL shortener" height={360}
+  nodes={[
+    { id: 'u', label: 'Users', kind: 'user', x: 80, y: 180 },
+    { id: 'cdn', label: 'CDN / edge', kind: 'cdn', x: 250, y: 70, sub: 'caches 301s' },
+    { id: 'lb', label: 'LB', kind: 'lb', x: 250, y: 220 },
+    { id: 'api', label: 'Shortener API', kind: 'service', x: 450, y: 220 },
+    { id: 'id', label: 'ID generator', kind: 'cpu', x: 450, y: 330, sub: 'ranges / Snowflake' },
+    { id: 'cache', label: 'Redis', kind: 'cache', x: 680, y: 120, sub: 'code -> url' },
+    { id: 'db', label: 'KV store', kind: 'db', x: 680, y: 240, sub: 'sharded by code' },
+    { id: 'q', label: 'Kafka', kind: 'stream', x: 680, y: 340, sub: 'click events' },
+    { id: 'an', label: 'Analytics', kind: 'search', x: 880, y: 340 },
+  ]}
+  edges={['u-cdn', 'u-lb', 'lb-api', 'api-id', 'api-cache', 'api-db', 'api-q', 'q-an']}
+  scenarios={[
+    { name: 'Create', steps: ['u>lb>api: POST /v1/urls with the long URL.', 'api>id: Get the next unique numeric id (from a pre-allocated range, no DB round trip).', 'api>db: code = base62(id). Store code -> long URL. Custom alias: insert-if-not-exists, 409 if taken.', 'api>cache: Optionally warm the cache.'] },
+    { name: 'Redirect (hit)', steps: ['u>cdn: GET /aZ3k9Qx. If the 301 is cached at the edge, done.', 'u>lb>api: Otherwise the API checks Redis.', 'api>cache: Hit (most traffic): return 301/302 immediately.', 'api>q: Publish a click event asynchronously. Never block the redirect on analytics.'] },
+    { name: 'Redirect (miss)', steps: ['api>cache: Miss.', 'api>db: Look up by key; populate the cache with a TTL; 404 if absent or expired.'] },
+  ]}
+/>
+
+## 6. Deep dives
+
+<Deep title="Generating codes: four options" level="Intermediate" open>
+
+| Approach | How | Pros | Cons |
+|---|---|---|---|
+| **Counter + base62** | global counter → base62 | short, no collisions | sequential = guessable; counter is a bottleneck → use **range allocation** (each server leases 10,000 ids at a time from ZooKeeper/DB) |
+| **Snowflake + base62** | 64-bit time-ordered id | no coordination per id | 11 chars instead of 7 |
+| **Hash (MD5/SHA) + take 7 chars** | hash(longUrl) | same URL → same code (dedup) | collisions: check and re-hash with salt |
+| **Random 7 chars** | random base62 | unguessable | collision check needed (rare with 3.5T space) |
+
+To avoid guessable sequential codes with a counter, shuffle the id bits (a reversible permutation / Feistel cipher) before base62.
+</Deep>
+
+<JavaFile path="hld/idgen/Demo.java" title="Snowflake IDs and base62 encoding" />
+
+<Deep title="Scaling reads" level="Intermediate">
+Redirects are cacheable and immutable: CDN caching of 301s, Redis cache-aside with LRU (hot links follow a power law), read replicas or a KV store that scales horizontally. Protect against cache penetration (random codes that don't exist) with a negative cache or a Bloom filter of existing codes.
+</Deep>
+
+<Deep title="Abuse, expiry and cleanup" level="Advanced">
+Rate-limit creation per user/IP, scan destination URLs against malware/phishing lists, lazy-expire on read plus a background sweeper deleting expired rows, and a takedown endpoint that also purges CDN caches.
+</Deep>
+
+## 7. Trade-offs to state
+
+- 301 (performance) vs 302 (analytics).
+- Counter-based codes (short) vs random/hash (unguessable, collision checks).
+- Analytics are eventually consistent (seconds behind) by design.
+
+<Takeaways>
+- Read-heavy: CDN + Redis + KV lookup.
+- Unique ids via range allocation or Snowflake, encoded base62 (7 chars).
+- Async analytics through Kafka; never slow the redirect.
+</Takeaways>
