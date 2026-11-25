@@ -2,6 +2,8 @@
 A **slow** dependency is more dangerous than a **dead** one: calls don't fail, they **hang**, holding threads, connections and memory until your whole service stalls (cascading failure). Defences: aggressive **timeouts** (and deadline propagation), **bulkheads** (separate, bounded pools per dependency), **circuit breakers** that trip on slow calls too, **fallbacks**, **load shedding** and **backpressure**, plus hedged requests for tail latency.
 </Callout>
 
+## Breaking it down
+
 <Sequence title="How a slow dependency takes you down"
   participants={['Users', 'Your service (200 threads)', 'Recommendations (slow)']}
   messages={[
@@ -33,6 +35,8 @@ A **slow** dependency is more dangerous than a **dead** one: calls don't fail, t
 </Callout>
 
 See [Fault tolerance](/m/hld-concepts/fault-tolerance).
+
+## Summary
 
 <Takeaways>
 - Slow dependencies exhaust threads and cascade.

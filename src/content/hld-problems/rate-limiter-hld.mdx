@@ -36,7 +36,7 @@ A distributed rate limiter enforces limits across a **fleet** of servers. Put it
 
 | Algorithm | Redis implementation |
 |---|---|
-| Token bucket | hash {tokens, ts} + Lua refill/take (see [concept lesson](/m/hld-concepts/rate-limiting)) |
+| Token bucket | hash with `tokens` and `ts` fields + Lua refill/take (see [concept lesson](/m/hld-concepts/rate-limiting)) |
 | Fixed window | `INCR rl:K:202611271005` + `EXPIRE 60` |
 | Sliding window log | sorted set of timestamps: `ZREMRANGEBYSCORE`, `ZCARD`, `ZADD` in Lua |
 | Sliding window counter | two fixed-window counters, weighted |

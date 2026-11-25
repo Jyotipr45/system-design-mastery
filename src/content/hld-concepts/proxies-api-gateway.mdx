@@ -2,6 +2,8 @@
 A **forward proxy** sits in front of **clients** (hides them: corporate proxies, VPNs). A **reverse proxy** sits in front of **servers** (hides them: TLS termination, caching, compression, load balancing). An **API gateway** is a reverse proxy specialised for APIs: **authentication, rate limiting, routing to microservices, request aggregation, versioning, observability**. A **BFF** (Backend for Frontend) is a gateway tailored to one client type.
 </Callout>
 
+## Forward vs reverse proxy
+
 <Flow title="Forward proxy vs reverse proxy" height={260}
   nodes={[
     { id: 'c1', label: 'Employee laptop', kind: 'client', x: 90, y: 70 },
@@ -42,6 +44,8 @@ A **forward proxy** sits in front of **clients** (hides them: corporate proxies,
 <Callout type="warn" title="Keep business logic out of the gateway">
 A gateway full of business rules becomes a distributed monolith that every team must change. Keep it to cross-cutting concerns; put domain logic in services. If web and mobile need very different shapes of data, use separate **BFFs** owned by each frontend team.
 </Callout>
+
+## Related components
 
 <Deep title="Gateway vs load balancer vs service mesh" level="Intermediate">
 - **Load balancer:** spreads traffic for one service.

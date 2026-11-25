@@ -9,6 +9,7 @@ import { lessonKey, useProgress } from '../lib/progress'
 import { mdxComponents, ExpandContext } from '../components/mdx'
 import { LevelBadge } from '../components/layout/LevelBadge'
 import { Toc } from '../components/layout/Toc'
+import { ErrorBoundary } from '../components/layout/ErrorBoundary'
 
 export function LessonPage() {
   const { moduleId = '', slug = '' } = useParams()
@@ -62,7 +63,7 @@ export function LessonPage() {
           <div className="my-8 h-px bg-gradient-to-r from-ink-600 via-ink-700 to-transparent" />
           <MDXProvider components={mdxComponents}>
             <div className="lesson-body">
-              {Content ? <Content /> : missing ? <p className="text-slate-400">This lesson file is missing.</p> : <LoadingSkeleton />}
+              {Content ? <ErrorBoundary resetKey={key}><Content /></ErrorBoundary> : missing ? <p className="text-slate-400">This lesson file is missing.</p> : <LoadingSkeleton />}
             </div>
           </MDXProvider>
           <div className="mt-14 flex flex-col items-center gap-4 rounded-2xl border border-ink-700 bg-ink-900 p-6 text-center">

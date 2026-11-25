@@ -2,6 +2,8 @@
 A **cache stampede** (thundering herd, dog-piling) happens when a hot key expires or is evicted and **many concurrent requests all miss at once and recompute it**, hammering the database. Fixes: **request coalescing / locking** (only one request rebuilds; others wait or serve stale), **stale-while-revalidate** (serve the old value while refreshing in the background), **probabilistic early refresh** (refresh before expiry with rising probability), **TTL jitter**, and **pre-warming** hot keys.
 </Callout>
 
+## Breaking it down
+
 <JavaFile path="hld/caching/Demo.java" title="500 concurrent misses: 50 DB calls naive vs 1 with coalescing" />
 
 ## Techniques
@@ -33,6 +35,8 @@ Ask: **"Which keys are hot and expensive to compute?"** Apply coalescing to all 
 <QA q="How is a stampede different from cache penetration and avalanche?">
 **Stampede:** one hot key misses, many requests rebuild it. **Penetration:** requests for keys that don't exist anywhere always miss (cache negative results, Bloom filter). **Avalanche:** many keys expire at once or the cache restarts (TTL jitter, warm-up, protect the DB).
 </QA>
+
+## Summary
 
 <Takeaways>
 - Let one request rebuild; everyone else waits or gets stale data.

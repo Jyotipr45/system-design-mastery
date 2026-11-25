@@ -33,6 +33,8 @@ Ask: **"Can I detect hot keys before they hurt?"** Sample requests and count wit
 You usually don't need exact real-time: increment sharded counters (or buffer and batch), display an aggregated value cached for a few seconds ("1.2M"), and reconcile asynchronously. Dedupe likes by (post, user) separately.
 </QA>
 
+## Summary
+
 <Takeaways>
 - Local caches absorb hot reads; replicate hot keys across nodes.
 - Shard hot write counters; batch and buffer.

@@ -2,6 +2,8 @@
 Going multi-region improves **availability** (survive a region outage), **latency** (serve users nearby) and **compliance** (data residency). Choose **active-passive** (one region serves, the other is a warm standby: simpler, failover RTO minutes, possible data loss) or **active-active** (all regions serve: best latency/availability, but you must handle **cross-region replication lag and write conflicts**). Route users with **GeoDNS/anycast**, and pick per data type: **single home region per user/tenant**, multi-leader with conflict resolution, or a globally consistent database (Spanner, CockroachDB) at a latency cost.
 </Callout>
 
+## Breaking it down
+
 <Flow title="Active-active with home regions" height={340}
   nodes={[
     { id: 'in', label: 'Users in India', kind: 'user', x: 80, y: 90 },
@@ -35,6 +37,8 @@ Start from requirements: **RTO and RPO targets, latency goals, data residency la
 <Deep title="Practice failover" level="Advanced" open>
 A failover you've never run won't work. Run game days (Netflix Chaos Kong), keep the passive region warm (running a little traffic), automate DNS/traffic shifting, and make sure capacity exists to absorb a full region's load (N+1 regions or burst autoscaling).
 </Deep>
+
+## Summary
 
 <Takeaways>
 - Multi-region for availability, latency, residency.

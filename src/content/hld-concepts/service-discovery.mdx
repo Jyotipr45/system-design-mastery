@@ -2,6 +2,8 @@
 In a dynamic system, service instances come and go (autoscaling, deploys, failures), so callers can't hard-code IPs. **Service discovery** keeps a **registry** of healthy instances. **Client-side** discovery: the caller asks the registry and load-balances itself (Eureka + Spring Cloud LoadBalancer). **Server-side**: the caller hits a stable address and a router/LB picks an instance (Kubernetes Services, AWS ALB). Health checks and heartbeats keep the registry accurate.
 </Callout>
 
+## Two ways to discover services
+
 <Flow title="Client-side vs server-side discovery" height={320}
   nodes={[
     { id: 'o', label: 'Order svc', kind: 'service', x: 100, y: 160 },
@@ -18,6 +20,8 @@ In a dynamic system, service instances come and go (autoscaling, deploys, failur
   ]}
 />
 
+## Comparison
+
 | | Client-side | Server-side |
 |---|---|---|
 | Who balances | the caller (library) | a proxy / LB / platform |
@@ -28,6 +32,8 @@ In a dynamic system, service instances come and go (autoscaling, deploys, failur
 <Callout type="tip">
 On Kubernetes you rarely need Eureka: Services + DNS + readiness probes do server-side discovery, and a service mesh adds smarter balancing, retries and mTLS. Eureka/Consul matter for VM-based or hybrid deployments.
 </Callout>
+
+## Going deeper
 
 <Deep title="Registries and their consistency choices" level="Advanced" open>
 - **Eureka:** AP; prefers returning a possibly stale list over failing (self-preservation mode keeps instances during network blips).

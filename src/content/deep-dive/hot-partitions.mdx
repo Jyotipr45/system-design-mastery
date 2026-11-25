@@ -2,6 +2,8 @@
 A hot partition is a shard receiving a disproportionate share of traffic or data, so the whole system is limited by one node. Causes: **low-cardinality or skewed keys** (country, celebrity user), **monotonic keys** (timestamps, auto-increment ids with range partitioning), or **temporal bursts**. Fixes: **better shard keys** (high cardinality, hashed), **salting/splitting hot keys**, **adaptive splitting** of busy ranges, **caching**, and **write buffering**.
 </Callout>
 
+## Breaking it down
+
 <JavaFile path="hld/sharding/Demo.java" title="Range by timestamp sends all new writes to one shard; salting spreads a hot key" />
 
 ## Diagnose then fix
@@ -31,6 +33,8 @@ A hot partition is a shard receiving a disproportionate share of traffic or data
 <Callout type="think">
 Ask: **"What is the distribution of my key, today and in two years?"** A key that is uniform now (city) may skew later (one city grows 100x). Prefer high-cardinality keys aligned with access patterns, measure per-partition load, and keep a playbook (salt, split, cache) for the keys that still turn hot.
 </Callout>
+
+## Summary
 
 <Takeaways>
 - Hot partitions come from skewed or monotonic keys.

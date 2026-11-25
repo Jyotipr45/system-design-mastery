@@ -29,6 +29,8 @@ Retries are necessary (networks fail) but dangerous for non-idempotent writes. M
 *"Each logical write gets an idempotency key created once on the client and reused for retries; the server dedupes it with a unique constraint in the same transaction as the write and returns the original response. We only retry transient errors, with exponential backoff and jitter, a small retry budget, and only at one layer, with circuit breakers so we don't amplify an outage."*
 </Callout>
 
+## Summary
+
 <Takeaways>
 - Same key on every retry; server dedupes atomically.
 - Retry only transient errors, with jittered backoff and a budget.

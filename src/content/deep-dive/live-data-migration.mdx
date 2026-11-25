@@ -2,6 +2,8 @@
 Migrating data while serving traffic (new database, new schema, new sharding) follows a standard playbook: **dual write** (or CDC) to old and new, **backfill** historical data, **verify** (shadow reads, checksums), **switch reads** gradually behind a feature flag, then **stop writing to the old store**, keeping a **rollback path** until confident. Every step is reversible and observable.
 </Callout>
 
+## Breaking it down
+
 <Flow title="Zero-downtime migration phases" height={360}
   nodes={[
     { id: 'app', label: 'Application', kind: 'service', x: 100, y: 180 },
@@ -35,6 +37,8 @@ Migrating data while serving traffic (new database, new schema, new sharding) fo
 <Callout type="interview" title="Sample answer">
 *"I'd set up CDC from the old database into the new one, backfill history in throttled idempotent batches, verify with checksums and shadow reads, then move reads over gradually with a feature flag. After reads are fully on the new store, I switch writes and keep reverse replication for rollback, and only then decommission the old store."*
 </Callout>
+
+## Summary
 
 <Takeaways>
 - Sync (CDC/dual write) + backfill + verify + gradual cutover + rollback.

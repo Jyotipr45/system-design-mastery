@@ -2,6 +2,8 @@
 When the primary fails: **detect** it (health checks, timeouts), **elect/promote** the most up-to-date replica, **fence** the old primary so it can't accept writes (avoid **split brain**), **repoint clients** (DNS, proxy, or a virtual IP), and accept a **data-loss window** equal to unreplicated writes if replication was async (RPO). Writes fail for the failover time (RTO: seconds to a minute); reads can continue from replicas.
 </Callout>
 
+## Breaking it down
+
 <Flow title="Failover sequence" height={330}
   nodes={[
     { id: 'app', label: 'App servers', kind: 'server', x: 90, y: 160 },
@@ -40,6 +42,8 @@ Ask the interviewer what matters more: **zero data loss** (synchronous replica, 
 <Deep title="What about auto-increment ids and lost writes?" level="Advanced">
 With async replication, writes acknowledged by the old primary may be missing on the new one. If ids are auto-increment, the new primary can reuse ids that external systems (caches, other services) already saw, corrupting references. Use globally unique ids (UUID/Snowflake) and reconcile lost writes from the old primary's WAL if recoverable.
 </Deep>
+
+## Summary
 
 <Takeaways>
 - Detect with quorum, promote the most current replica, fence the old one.
