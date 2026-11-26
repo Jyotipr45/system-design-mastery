@@ -5,7 +5,7 @@ Typeahead must return the **top 5 to 10 completions for a prefix in under ~100 m
 ## 1. Requirements
 
 - Top 10 suggestions per prefix, ranked by popularity (optionally personalised/localised).
-- Latency under 100 ms; 10M DAU × ~10 keystroke requests each ≈ 100M+ requests/day, peaks of 20K+/s.
+- Latency under 100 ms; 10M DAU × ~10 keystroke requests each ≈ 100M+ requests/day ≈ 1,200/s on average, a few thousand per second at peak (and far more if every keystroke hits the server without debouncing).
 - Suggestions updated hourly or daily; filter offensive terms.
 
 ## 2. Two separate paths

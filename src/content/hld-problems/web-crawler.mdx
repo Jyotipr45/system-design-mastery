@@ -16,7 +16,7 @@ A web crawler starts from seed URLs and repeatedly **fetches pages, extracts lin
 <Flow title="Crawler pipeline" height={360}
   nodes={[
     { id: 'seed', label: 'Seed URLs', kind: 'log', x: 80, y: 60 },
-    { id: 'fr', label: 'URL frontier', kind: 'queue', x: 280, y: 170, sub: 'priority + per-host queues' },
+    { id: 'fr', label: 'URL frontier', kind: 'queue', x: 280, y: 170, sub: 'priority, per-host' },
     { id: 'dns', label: 'DNS cache', kind: 'dns', x: 480, y: 50 },
     { id: 'f', label: 'Fetchers', kind: 'worker', x: 480, y: 170, sub: 'robots.txt, rate per host' },
     { id: 'st', label: 'Content store', kind: 'storage', x: 700, y: 60, sub: 'S3 / HDFS' },

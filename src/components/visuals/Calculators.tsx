@@ -5,37 +5,56 @@ import { motion } from 'framer-motion'
 export function NinesCalculator() {
   const [a, setA] = useState(99.9)
   const [n, setN] = useState(3)
-  const down = (p: number) => {
-    const s = (1 - p / 100) * 365 * 24 * 3600
-    return s > 86400 ? `${(s / 86400).toFixed(1)} days` : s > 3600 ? `${(s / 3600).toFixed(1)} hours` : s > 60 ? `${(s / 60).toFixed(1)} min` : `${s.toFixed(1)} s`
+  // Work with UNavailability (1 - a) so tiny numbers like 1e-9 are not rounded away to "100%".
+  const u = 1 - a / 100
+  const down = (unavail: number) => {
+    const s = unavail * 365 * 24 * 3600
+    if (s >= 86400) return `${(s / 86400).toFixed(1)} days`
+    if (s >= 3600) return `${(s / 3600).toFixed(1)} hours`
+    if (s >= 60) return `${(s / 60).toFixed(1)} min`
+    if (s >= 1) return `${s.toFixed(1)} s`
+    if (s >= 0.001) return `${(s * 1000).toFixed(s * 1000 >= 10 ? 0 : 1)} ms`
+    return 'under 1 ms'
   }
-  const serial = Math.pow(a / 100, n) * 100
-  const parallel = (1 - Math.pow(1 - a / 100, n)) * 100
+  // Show enough decimals to reveal the first non-9 digit, e.g. 99.9999999% instead of 100.00000%
+  const pct = (unavail: number) => {
+    if (unavail <= 0) return '100%'
+    const decimals = Math.min(12, Math.max(2, Math.ceil(-Math.log10(unavail) - 1e-9) - 2)) // unavail 1e-4 -> 2 decimals (99.99%)
+    return `${(100 - unavail * 100).toFixed(decimals)}%`
+  }
+  const nines = (unavail: number) => (unavail <= 0 ? '∞' : (-Math.log10(unavail)).toFixed(1))
+  const serialU = 1 - Math.pow(1 - u, n)   // all n must work
+  const parallelU = Math.pow(u, n)          // all n must fail at the same time (assumes independent failures)
+  const presets = [99, 99.5, 99.9, 99.95, 99.99, 99.999]
   return (
     <figure className="code-surface my-6 rounded-2xl border border-ink-700 bg-[#0a0e18] p-5">
       <div className="mb-4 text-xs font-medium text-slate-400">Availability calculator</div>
-      <div className="flex flex-wrap gap-6 text-sm text-slate-300">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-slate-300">
         <label className="flex items-center gap-2">component availability <input type="range" min={90} max={99.999} step={0.001} value={a} onChange={(e) => setA(+e.target.value)} /> <b className="font-mono text-white">{a.toFixed(3)}%</b></label>
+        <span className="flex flex-wrap gap-1">
+          {presets.map((p) => (
+            <button key={p} onClick={() => setA(p)} className={`rounded-md px-2 py-0.5 font-mono text-xs ${Math.abs(a - p) < 1e-9 ? 'bg-indigo-500/30 text-indigo-100' : 'bg-ink-800 text-slate-400 hover:text-slate-200'}`}>{p}%</button>
+          ))}
+        </span>
         <label className="flex items-center gap-2">components <input type="range" min={1} max={6} value={n} onChange={(e) => setN(+e.target.value)} /> <b className="font-mono text-white">{n}</b></label>
       </div>
       <div className="mt-5 grid gap-3 md:grid-cols-3">
         {[
-          { t: 'One component', v: a, d: 'downtime per year' },
-          { t: `${n} in SERIES (all must work)`, v: serial, d: 'chain gets WORSE' },
-          { t: `${n} in PARALLEL (any one works)`, v: parallel, d: 'redundancy gets BETTER' },
+          { t: 'One component', v: u, d: 'downtime per year' },
+          { t: `${n} in SERIES (all must work)`, v: serialU, d: 'chain gets WORSE' },
+          { t: `${n} in PARALLEL (any one works)`, v: parallelU, d: 'redundancy gets BETTER' },
         ].map((c) => (
           <motion.div key={c.t} layout className="rounded-xl border border-ink-700 bg-ink-900 p-4">
             <div className="text-xs text-slate-500">{c.t}</div>
-            <div className="mt-1 font-mono text-2xl text-white">{c.v.toFixed(c.v > 99.99 ? 5 : 3)}%</div>
-            <div className="mt-1 text-xs text-slate-400">{down(c.v)} {c.d.includes('per') ? c.d : `down/yr · ${c.d}`}</div>
+            <div className="mt-1 break-all font-mono text-2xl text-white">{pct(c.v)}</div>
+            <div className="mt-1 text-xs text-slate-400">{nines(c.v)} nines · {down(c.v)} {c.d.includes('per') ? c.d : `down/yr · ${c.d}`}</div>
           </motion.div>
         ))}
       </div>
+      <p className="mt-3 text-xs text-slate-500">Parallel assumes failures are independent. In reality replicas share power, network, config and deploys, so real redundancy is weaker than this number.</p>
     </figure>
   )
 }
-
-/** Back-of-the-envelope estimator. */
 export function EstimationCalculator() {
   const [dau, setDau] = useState(100)        // millions
   const [actions, setActions] = useState(10)
@@ -45,7 +64,7 @@ export function EstimationCalculator() {
   const writesPerDay = dau * 1e6 * actions / (1 + ratio)
   const writeQps = writesPerDay / 86400
   const readQps = writeQps * ratio
-  const storageYear = writesPerDay * size * 1024 * 365
+  const storageYear = writesPerDay * size * 1000 * 365   // decimal units throughout: 1 KB = 1000 bytes, 1 TB = 10^12 bytes
   const fmt = (x: number) => x >= 1e12 ? `${(x / 1e12).toFixed(1)} TB` : x >= 1e9 ? `${(x / 1e9).toFixed(1)} GB` : `${(x / 1e6).toFixed(1)} MB`
   const n = (x: number) => x >= 1e6 ? `${(x / 1e6).toFixed(1)}M` : x >= 1e3 ? `${(x / 1e3).toFixed(1)}K` : x.toFixed(0)
   const Row = ({ label, v, set, min, max, step = 1, unit }: { label: string; v: number; set: (x: number) => void; min: number; max: number; step?: number; unit: string }) => (

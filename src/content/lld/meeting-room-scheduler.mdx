@@ -13,7 +13,7 @@ Ask: *Book a specific room or "any room that fits"? Recurring meetings? Attendee
 <ClassDiagram title="Meeting room scheduler"
   classes={[
     { name: 'Scheduler', x: 10, y: 10, w: 240, fields: ['- rooms, calendars, meetings', '- selection: RoomSelection'], methods: ['+ book(title, org, attendees, slot, needs)', '+ cancel(id)', '+ minRoomsNeeded(slots) static'] },
-    { name: 'Calendar', x: 320, y: 10, w: 220, fields: ['- byStart: TreeMap'], methods: ['+ isFree(slot)', '+ tryAdd(meeting) atomic'] },
+    { name: 'Calendar', x: 348, y: 10, w: 220, fields: ['- byStart: TreeMap'], methods: ['+ isFree(slot)', '+ tryAdd(meeting) atomic'] },
     { name: 'RoomSelection', kind: 'interface', x: 600, y: 10, w: 200, methods: ['+ pick(candidates, people)'] },
     { name: 'Room', kind: 'record', x: 10, y: 230, fields: ['id, capacity, features'] },
     { name: 'Meeting', kind: 'record', x: 260, y: 230, w: 230, fields: ['id, title, organizer', 'attendees, room, slot'] },

@@ -52,6 +52,11 @@ function parseStep(s: string) {
 }
 
 const NW = 128, NH = 58
+// width that fits the label (12.5px semibold ~7.3px/char) and sub text (10px ~5.6px/char) after the icon
+const nodeW = (n: { label: string; sub?: string }) => Math.max(NW, Math.ceil(54 + Math.max(n.label.length * 7.3, (n.sub?.length ?? 0) * 5.6)))
+const HOP = 0.75 // seconds per hop; multi-hop packets travel one hop after another
+// Long chains get more reading time so the packet finishes before the next step starts.
+const stepDuration = (hops: number) => Math.max(2600, hops * HOP * 1000 + 2000)
 
 export function Flow({ nodes, edges = [], scenarios = [], title, height = 360, width = 1000, autoplay = false }: {
   nodes: FlowNode[]; edges?: string[]; scenarios?: Scenario[]; title?: string; height?: number; width?: number; autoplay?: boolean
@@ -71,9 +76,21 @@ export function Flow({ nodes, edges = [], scenarios = [], title, height = 360, w
         if (s + 1 >= steps.length) { setPlaying(false); return s }
         return s + 1
       })
-    }, step < 0 ? 200 : 1900)
+    }, step < 0 ? 200 : stepDuration(steps[step]?.hops.length ?? 0))
     return () => clearTimeout(timer.current)
   }, [playing, step, steps.length])
+
+  // Grow the canvas so no node (or its focus ring) is ever cut off at an edge.
+  const vb = useMemo(() => {
+    const pad = 12
+    let x0 = 0, y0 = 0, x1 = width, y1 = height
+    for (const n of nodes) {
+      const w = nodeW(n)
+      x0 = Math.min(x0, n.x - w / 2 - pad); x1 = Math.max(x1, n.x + w / 2 + pad)
+      y0 = Math.min(y0, n.y - NH / 2 - pad); y1 = Math.max(y1, n.y + NH / 2 + pad)
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+  }, [nodes, width, height])
 
   const cur = step >= 0 ? steps[step] : null
   const activeEdges = new Set((cur?.hops ?? []).flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]))
@@ -91,7 +108,7 @@ export function Flow({ nodes, edges = [], scenarios = [], title, height = 360, w
         </div>
       )}
       <div className="scroll-thin overflow-x-auto">
-        <svg viewBox={`0 0 ${width} ${height}`} className="block w-full" style={{ minWidth: 620 }}>
+        <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} className="block w-full" style={{ minWidth: 620 }}>
           <defs>
             <marker id="fl-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="#475569" />
@@ -119,15 +136,16 @@ export function Flow({ nodes, edges = [], scenarios = [], title, height = 360, w
           {nodes.map((n) => {
             const k = kinds[n.kind ?? 'service']
             const f = focus.has(n.id)
+            const w = nodeW(n)
             return (
               <g key={n.id}>
-                <motion.rect x={n.x - NW / 2} y={n.y - NH / 2} width={NW} height={NH} rx={14} fill="#111827"
+                <motion.rect x={n.x - w / 2} y={n.y - NH / 2} width={w} height={NH} rx={14} fill="#111827"
                   animate={{ stroke: f ? k.c : '#2a3550', strokeWidth: f ? 2.5 : 1.4 }} />
-                {f && <motion.rect x={n.x - NW / 2 - 5} y={n.y - NH / 2 - 5} width={NW + 10} height={NH + 10} rx={18} fill="none" stroke={k.c}
+                {f && <motion.rect x={n.x - w / 2 - 5} y={n.y - NH / 2 - 5} width={w + 10} height={NH + 10} rx={18} fill="none" stroke={k.c}
                   initial={{ opacity: 0.8 }} animate={{ opacity: 0 }} transition={{ duration: 1.2, repeat: Infinity }} />}
-                <k.I x={n.x - NW / 2 + 12} y={n.y - 11} width={22} height={22} color={k.c} strokeWidth={1.8} />
-                <text x={n.x - NW / 2 + 42} y={n.y + (n.sub ? -2 : 4)} fontSize={12.5} fontWeight={600} fill="#e2e8f0" fontFamily="Inter Variable, sans-serif">{n.label}</text>
-                {n.sub && <text x={n.x - NW / 2 + 42} y={n.y + 13} fontSize={10} fill="#64748b" fontFamily="Inter Variable, sans-serif">{n.sub}</text>}
+                <k.I x={n.x - w / 2 + 12} y={n.y - 11} width={22} height={22} color={k.c} strokeWidth={1.8} />
+                <text x={n.x - w / 2 + 42} y={n.y + (n.sub ? -2 : 4)} fontSize={12.5} fontWeight={600} fill="#e2e8f0" fontFamily="Inter Variable, sans-serif">{n.label}</text>
+                {n.sub && <text x={n.x - w / 2 + 42} y={n.y + 13} fontSize={10} fill="#64748b" fontFamily="Inter Variable, sans-serif">{n.sub}</text>}
               </g>
             )
           })}
@@ -136,10 +154,11 @@ export function Flow({ nodes, edges = [], scenarios = [], title, height = 360, w
               const A = N[a], B = N[b]
               if (!A || !B) return null
               return (
-                <motion.circle key={`${step}-${i}`} r={9} fill="url(#pkt)"
+                <motion.circle key={`${sc}-${step}-${i}`} r={9} fill="url(#pkt)"
                   initial={{ cx: A.x, cy: A.y, opacity: 0 }}
-                  animate={{ cx: [A.x, B.x], cy: [A.y, B.y], opacity: [0, 1, 1, 0.9] }}
-                  transition={{ duration: 0.9, delay: i * 0.9 / Math.max(1, cur.hops.length) * 1.1, ease: 'easeInOut' }} />
+                  animate={{ cx: [A.x, B.x], cy: [A.y, B.y], opacity: i === cur.hops.length - 1 ? [0, 1, 1, 1] : [0, 1, 1, 0] }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: HOP, delay: i * HOP, ease: 'easeInOut' }} />
               )
             })}
           </AnimatePresence>

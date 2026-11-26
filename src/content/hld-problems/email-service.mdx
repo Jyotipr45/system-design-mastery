@@ -11,7 +11,7 @@ An email service (Gmail-scale) has two halves. **Sending/receiving** speaks **SM
 
 <Flow title="Receiving and reading mail" height={400}
   nodes={[
-    { id: 'ext', label: 'Other mail servers', kind: 'external', x: 70, y: 100 },
+    { id: 'ext', label: 'Other servers', kind: 'external', x: 70, y: 100 },
     { id: 'mx', label: 'Inbound SMTP (MX)', kind: 'gateway', x: 260, y: 100, sub: 'SPF/DKIM/DMARC' },
     { id: 'spam', label: 'Spam & virus filter', kind: 'cpu', x: 460, y: 100, sub: 'ML + rules' },
     { id: 'mbox', label: 'Mailbox service', kind: 'service', x: 660, y: 180 },

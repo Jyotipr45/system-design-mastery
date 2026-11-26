@@ -27,7 +27,7 @@ Ask: *Payment methods (card, UPI, net banking)? Multiple providers and routing r
     { name: 'Payment', x: 10, y: 220, w: 220, fields: ['- status: PaymentStatus', '- providerRef', '- history'], methods: ['+ transition(next, note)'] },
     { name: 'PaymentProvider', kind: 'interface', x: 340, y: 10, w: 250, methods: ['+ supports(): Set<Method>', '+ charge(amt, cur, instr, key)', '+ refund(ref, amt)'] },
     { name: 'RazorpayAdapter', x: 300, y: 220, w: 160, fields: ['- sdk: FakeRazorpaySdk'] },
-    { name: 'FlakyCardProvider', x: 480, y: 220, w: 170 },
+    { name: 'FlakyCardProvider', x: 499, y: 220, w: 170 },
     { name: 'PaymentStatus', kind: 'enum', x: 680, y: 20, w: 170, methods: ['+ canMoveTo(next)'] },
   ]}
   relations={[

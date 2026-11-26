@@ -22,7 +22,7 @@ YouTube = **upload + transcoding pipeline** + **adaptive streaming delivery** + 
     { id: 'c', label: 'Creator', kind: 'user', x: 70, y: 180 },
     { id: 'up', label: 'Upload service', kind: 'service', x: 250, y: 180, sub: 'resumable, chunked' },
     { id: 'raw', label: 'Raw storage', kind: 'storage', x: 430, y: 60 },
-    { id: 'dag', label: 'Pipeline orchestrator', kind: 'cpu', x: 430, y: 180, sub: 'DAG of tasks' },
+    { id: 'dag', label: 'Orchestrator', kind: 'cpu', x: 430, y: 180, sub: 'DAG of tasks' },
     { id: 'tw', label: 'Transcode workers', kind: 'worker', x: 640, y: 180, sub: 'per chunk x resolution' },
     { id: 'out', label: 'Encoded segments', kind: 'storage', x: 640, y: 320, sub: 'HLS/DASH + manifests' },
     { id: 'meta', label: 'Metadata DB', kind: 'db', x: 430, y: 320 },

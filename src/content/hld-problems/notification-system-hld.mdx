@@ -28,7 +28,7 @@ A notification platform accepts **events from many services** and delivers **pus
 <Flow title="Notification platform" height={380}
   nodes={[
     { id: 'svc', label: 'Product services', kind: 'service', x: 80, y: 190 },
-    { id: 'api', label: 'Notification API', kind: 'gateway', x: 260, y: 190, sub: 'auth, validate, idempotency' },
+    { id: 'api', label: 'Notification API', kind: 'gateway', x: 260, y: 190, sub: 'auth, idempotency' },
     { id: 'pref', label: 'Prefs + templates', kind: 'db', x: 260, y: 330 },
     { id: 'k', label: 'Kafka', kind: 'stream', x: 450, y: 190, sub: 'priority topics' },
     { id: 'pq', label: 'push queue', kind: 'queue', x: 640, y: 70 },

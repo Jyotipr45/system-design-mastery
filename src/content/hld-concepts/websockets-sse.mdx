@@ -34,7 +34,7 @@ Ask: **"Does the client need to send frequent messages too?"** No → SSE (simpl
     'a>lb>g1: Asha holds a persistent connection to gateway 1; it records asha -> g1 in the routing store.',
     'g1>reg: Gateway 1 looks up where Ravi is connected: g2.',
     'g1>bus: It publishes the message to g2\'s channel (or the service does, after persisting the message).',
-    'bus>g2>b: Gateway 2 pushes the frame down Ravi\'s socket. Offline? Store it and send a push notification.',
+    'bus>g2>lb>b: Gateway 2 pushes the frame down Ravi\'s socket. Offline? Store it and send a push notification.',
   ] }]}
 />
 

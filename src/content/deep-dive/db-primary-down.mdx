@@ -13,7 +13,7 @@ When the primary fails: **detect** it (health checks, timeouts), **elect/promote
     { id: 'r2', label: 'Replica 2 (async)', kind: 'db', x: 540, y: 290 },
     { id: 'orch', label: 'Orchestrator', kind: 'cpu', x: 800, y: 160, sub: 'Patroni + etcd' },
   ]}
-  edges={['app-px', 'px-p', 'p-r1', 'p-r2', 'orch~p', 'orch~r1', 'orch~r2']}
+  edges={['app-px', 'px-p', 'p-r1', 'p-r2', 'orch~p', 'orch~r1', 'orch~r2', 'px~r1:after failover', 'r1~r2:re-follow']}
   scenarios={[{ name: 'Failover', steps: [
     'orch>p: The orchestrator stops seeing the primary\'s heartbeat/lease in etcd for N seconds.',
     'orch>r1: It promotes the most up-to-date replica (the synchronous one: zero data loss).',
@@ -32,7 +32,7 @@ When the primary fails: **detect** it (health checks, timeouts), **elect/promote
 | Split brain | leases/consensus (etcd, ZooKeeper), fencing tokens, STONITH; never two writable primaries |
 | Client redirection | DNS with low TTL (slow), proxy/VIP (fast), smart drivers with multiple hosts |
 | Data loss (RPO) | async replication can lose the last seconds of writes; semi-sync reduces it to zero for acked writes |
-| Downtime (RTO) | ~10 to 60 s managed (RDS Multi-AZ, Aurora under 30 s) |
+| Downtime (RTO) | ~30 s to 2 min with managed failover (RDS Multi-AZ typically 60 to 120 s, Aurora usually under 30 s) |
 | App behaviour | retries with backoff for writes, idempotency to avoid duplicates, circuit breakers, read-only degraded mode |
 
 <Callout type="think">

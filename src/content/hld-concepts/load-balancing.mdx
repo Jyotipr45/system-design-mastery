@@ -36,7 +36,7 @@ The host at a busy restaurant: greets every guest (single entry), seats them at 
 <JavaFile path="hld/loadbalancing/Demo.java" title="Load balancing simulation" />
 
 <Callout type="tip">
-Static weights can't react to queueing (see the simulation's weighted result), while least-connections and power-of-two-choices adapt. That's why modern proxies (Envoy, NGINX Plus) default to least-request / P2C.
+Run the simulation and compare: round robin and IP hash send a third of the traffic to the small server, its queue builds up, and average latency is roughly **double** that of weighted round robin, least connections and power of two choices. Weighted round robin only wins because the weights happen to match the real capacities. Least connections and P2C reach the same result **without being told** the capacities: they read live queue lengths, so they also adapt when a server slows down (GC pause, noisy neighbour, a bad deploy). Note that Envoy and NGINX both default to plain round robin; you switch to least request (which uses power of two choices in Envoy) or `least_conn` when backends differ or requests have very different costs.
 </Callout>
 
 ## L4 vs L7

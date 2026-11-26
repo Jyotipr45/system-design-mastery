@@ -51,7 +51,7 @@ estimated = current_count + previous_count × (1 − elapsed_fraction_of_current
 
 <JavaFolder dir="lld/ratelimiter" title="Rate limiters: full implementation" />
 
-The demo sends 8 requests at 0 ms, 900 ms and 1100 ms against a limit of 5/second. Fixed window lets **10 requests through within 200 ms** around the boundary; the sliding algorithms don't.
+The demo sends 8 requests at 900 ms, 1100 ms and 1500 ms against a limit of 5/second. Fixed window allows 5 at 900 ms and another 5 at 1100 ms, so **10 requests get through within 200 ms** because its counter resets at the 1000 ms boundary. Token bucket and leaky bucket allow only 1 at 1100 ms (one token refilled in 200 ms), the sliding window log allows 0, and the sliding window counter allows 0 at 1100 ms and 2 at 1500 ms as the previous window's weight fades.
 
 <Deep title="Thread safety: per-key locks, lazy refill" level="Intermediate" open>
 - State lives in a `ConcurrentHashMap<key, State>`; `computeIfAbsent` creates it atomically.

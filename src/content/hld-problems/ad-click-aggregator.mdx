@@ -11,9 +11,9 @@ An ad click aggregator counts **billions of click events** per day into per-ad, 
 
 <Flow title="Click pipeline" height={380}
   nodes={[
-    { id: 'u', label: 'User clicks ad', kind: 'user', x: 70, y: 180 },
-    { id: 'rd', label: 'Click / redirect svc', kind: 'service', x: 250, y: 180, sub: 'logs, 302 to advertiser' },
-    { id: 'k', label: 'Kafka raw clicks', kind: 'stream', x: 440, y: 180, sub: 'key = ad_id' },
+    { id: 'u', label: 'User', kind: 'user', x: 60, y: 180 },
+    { id: 'rd', label: 'Click / redirect svc', kind: 'service', x: 250, y: 180, sub: 'logs, 302 redirect' },
+    { id: 'k', label: 'Kafka raw clicks', kind: 'stream', x: 450, y: 180, sub: 'key = ad_id' },
     { id: 'f', label: 'Flink aggregator', kind: 'worker', x: 640, y: 100, sub: '1-min windows, dedup' },
     { id: 'olap', label: 'OLAP store', kind: 'db', x: 860, y: 100, sub: 'ClickHouse / Druid / Pinot' },
     { id: 'raw', label: 'Raw archive', kind: 'storage', x: 640, y: 300, sub: 'S3 Parquet' },

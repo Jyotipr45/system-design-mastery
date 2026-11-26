@@ -16,9 +16,9 @@ Ask: *Which split types? Groups? Multiple payers for one expense? Currency? Show
   classes={[
     { name: 'Splitwise', x: 20, y: 10, w: 240, fields: ['- users, expenses', '- net: Map<user, paise>', '- strategies: Map<type, SplitStrategy>'], methods: ['+ addExpense(...)', '+ balances()', '+ settleUp(): List<Transfer>'] },
     { name: 'SplitStrategy', kind: 'interface', x: 340, y: 10, w: 260, methods: ['+ split(total, users, params): Map'] },
-    { name: 'EqualSplit', x: 300, y: 180, w: 120 },
-    { name: 'ExactSplit', x: 430, y: 180, w: 120 },
-    { name: 'PercentSplit', x: 560, y: 180, w: 130 },
+    { name: 'EqualSplit', x: 331, y: 180, w: 120 },
+    { name: 'ExactSplit', x: 475, y: 180, w: 120 },
+    { name: 'PercentSplit', x: 619, y: 180, w: 130 },
     { name: 'Expense', kind: 'record', x: 20, y: 250, w: 230, fields: ['id, description, paidBy', 'total, shares'] },
     { name: 'Transfer', kind: 'record', x: 300, y: 300, w: 200, fields: ['from, to, amount'] },
   ]}

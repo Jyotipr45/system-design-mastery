@@ -41,7 +41,7 @@ export function BloomFilterSim() {
       <div className="flex flex-wrap gap-1 px-4 py-5">
         {bits.map((b, i) => (
           <motion.div key={i} animate={{ backgroundColor: b ? '#6366f1' : '#141b2e', scale: hl.includes(i) ? 1.15 : 1, borderColor: hl.includes(i) ? '#fde68a' : '#2a3550' }}
-            className="grid h-9 w-7 place-items-center rounded border font-mono text-[11px] text-white">{b ? 1 : 0}<span className="text-[8px] text-slate-500">{i}</span></motion.div>
+            className="grid h-9 w-7 place-items-center rounded border font-mono text-[11px] text-white">{b ? 1 : 0}<span className={`text-[8px] ${b ? 'text-indigo-200' : 'text-slate-500'}`}>{i}</span></motion.div>
         ))}
       </div>
       <div className="border-t border-white/5 px-4 py-3 text-sm text-slate-300">{msg}</div>

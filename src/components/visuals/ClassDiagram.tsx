@@ -18,8 +18,13 @@ const LINE = 17
 const HEAD = 40
 const PAD = 8
 
+// Mono 11.5px is ~6.95px per character; the bold 13.5px class name is ~8.6px per character.
+export function neededWidth(c: UmlClass) {
+  const longest = Math.max(0, ...(c.fields ?? []).map((t) => t.length), ...(c.methods ?? []).map((t) => t.length))
+  return Math.ceil(Math.max(longest * 6.95 + 22, c.name.length * 8.6 + 28))
+}
 function boxSize(c: UmlClass) {
-  const w = c.w ?? 210
+  const w = Math.max(c.w ?? 210, neededWidth(c))
   const f = c.fields?.length ?? 0
   const m = c.methods?.length ?? 0
   const h = HEAD + (f ? f * LINE + PAD * 2 : PAD) + (m ? m * LINE + PAD * 2 : 0)
@@ -52,7 +57,7 @@ export function ClassDiagram({ classes, relations = [], title, height }: { class
     <figure className="code-surface my-6 overflow-hidden rounded-2xl border border-ink-700 bg-[#0a0e18]">
       {title && <figcaption className="border-b border-white/5 px-4 py-2 text-xs font-medium text-slate-400">{title} · class diagram</figcaption>}
       <div className="scroll-thin overflow-x-auto p-3">
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ minWidth: Math.min(W, 900) }} className="mx-auto block w-full" role="img" aria-label={title ?? 'Class diagram'}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ minWidth: Math.min(W, 640) }} className="mx-auto block w-full" role="img" aria-label={title ?? 'Class diagram'}>
           <defs>
             <marker id="tri" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto-start-reverse">
               <path d="M1,1 L11,6 L1,11 Z" fill="#0a0e18" stroke="#94a3b8" strokeWidth="1.2" />
@@ -83,7 +88,7 @@ export function ClassDiagram({ classes, relations = [], title, height }: { class
               <g key={i}>
                 <motion.line x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke={color} strokeWidth={1.4} strokeDasharray={dashed ? '6 4' : undefined}
                   markerEnd={endMarker} markerStart={startMarker}
-                  initial={{ pathLength: 0, opacity: 0 }} whileInView={{ pathLength: 1, opacity: 1 }} viewport={{ once: true }} transition={{ duration: 0.6, delay: 0.3 + i * 0.05 }} />
+                  initial={{ opacity: 0 }} whileInView={{ opacity: 1 }} viewport={{ once: true }} transition={{ duration: 0.6, delay: 0.3 + i * 0.05 }} />  {/* fade, not pathLength: pathLength overwrites the 'implements' dashes */}
                 {r.label && (
                   <g>
                     <rect x={mx - r.label.length * 3.4 - 6} y={my - 10} width={r.label.length * 6.8 + 12} height={18} rx={5} fill="#0a0e18" />

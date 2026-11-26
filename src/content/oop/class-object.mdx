@@ -35,11 +35,11 @@ When you write `BankAccount a = new BankAccount("Asha", rupees(10_000));`:
 
 So `BankAccount c = a;` does **not** copy the account. It copies the reference. `a` and `c` point to the same object, which is why depositing through `c` changes `a`.
 
-<Flow title="Stack references pointing to heap objects" height={260}
+<Flow title="Stack references pointing to heap objects" height={290}
   nodes={[
-    { id: 'a', label: 'var a', kind: 'cpu', x: 120, y: 70, sub: 'stack' },
-    { id: 'c', label: 'var c', kind: 'cpu', x: 120, y: 190, sub: 'stack' },
-    { id: 'b', label: 'var b', kind: 'cpu', x: 120, y: 130, sub: 'stack' },
+    { id: 'a', label: 'var a', kind: 'cpu', x: 120, y: 50, sub: 'stack' },
+    { id: 'c', label: 'var c', kind: 'cpu', x: 120, y: 240, sub: 'stack' },
+    { id: 'b', label: 'var b', kind: 'cpu', x: 120, y: 145, sub: 'stack' },
     { id: 'o1', label: 'ACC-1 Asha', kind: 'storage', x: 560, y: 90, sub: 'heap object' },
     { id: 'o2', label: 'ACC-2 Ravi', kind: 'storage', x: 560, y: 200, sub: 'heap object' },
     { id: 'cls', label: 'BankAccount.class', kind: 'db', x: 860, y: 145, sub: 'static: accountsOpened=2' },

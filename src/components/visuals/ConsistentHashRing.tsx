@@ -36,7 +36,12 @@ export function ConsistentHashRing() {
           {keys.map((k) => {
             const [x, y] = xy(h(k), R - 22)
             const changed = prev && prev[k] !== assign[k]
-            return <motion.circle key={k} cx={x} cy={y} r={changed ? 5 : 3.5} animate={{ fill: colorOf(assign[k]) }} stroke={changed ? '#fff' : 'none'} strokeWidth={1.5} />
+            return (
+              <g key={k}>
+                {changed && <motion.circle cx={x} cy={y} r={9} fill="none" stroke="#fff" strokeWidth={1.5} initial={{ opacity: 1 }} animate={{ opacity: [1, 0.25, 1] }} transition={{ duration: 1.6, repeat: Infinity }} />}
+                <motion.circle cx={x} cy={y} r={changed ? 5 : 3.5} animate={{ fill: colorOf(assign[k]) }} />
+              </g>
+            )
           })}
           {points.map((p, i) => {
             const [x, y] = xy(p.angle)

@@ -20,7 +20,7 @@ Ask: *Pub-sub (every subscriber gets every message) or work queue (each message 
     { id: 'bb', label: 'billing-B', kind: 'worker', x: 660, y: 240, sub: 'group billing' },
     { id: 'an', label: 'analytics-1', kind: 'search', x: 900, y: 165, sub: 'group analytics' },
   ]}
-  edges={['p-p0', 'p-p1', 'p-p2', 'p0-ba', 'p2-ba', 'p1-bb', 'p0~an', 'p1~an', 'p2~an']}
+  edges={['p-p0', 'p-p1', 'p-p2', 'p0-ba', 'p2-ba', 'p1-bb', 'p0~an', 'p1~an', 'p2~an', 'p0~bb:after rebalance']}
   scenarios={[
     { name: 'Publish & consume', steps: ['p>p1: hash(user-2) % 3 = 1: all of user-2\'s orders land in partition 1, in order.', 'p0>ba: In group billing, A owns partitions 0 and 2...', 'p1>bb: ...and B owns partition 1. Each message is processed once per group.', 'p1>an: The analytics group independently reads ALL partitions with its own offsets.'] },
     { name: 'Crash & rebalance', steps: ['p0>ba: A processes a message but crashes before committing its offset.', 'p0>bb: Rebalance: B now owns all partitions and resumes from the last COMMITTED offset...', '@bb: ...so the uncommitted message is delivered again. That is at-least-once; B must handle duplicates idempotently.'] },
