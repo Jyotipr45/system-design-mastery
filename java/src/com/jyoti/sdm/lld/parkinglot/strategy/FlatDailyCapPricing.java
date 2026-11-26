@@ -12,7 +12,8 @@ public class FlatDailyCapPricing implements PricingStrategy {
 
     @Override
     public long feePaise(Ticket t, Instant exit) {
-        long days = Math.max(1, (Duration.between(t.entryTime(), exit).toHours() + 23) / 24);
+        long minutes = Duration.between(t.entryTime(), exit).toMinutes();
+        long days = Math.max(1, (minutes + 1439) / 1440);   // started 24h blocks: 24h10m counts as 2 days
         return Math.min(inner.feePaise(t, exit), days * dailyCapPaise);
     }
 }

@@ -40,6 +40,8 @@ enum VoteType { UP, DOWN }
 final class ReputationPolicy {
     static int forVote(Post p, VoteType t) { return t == VoteType.UP ? (p instanceof Question ? 5 : 10) : -2; }
     static final int ACCEPTED = 15, DOWNVOTE_COST_TO_VOTER = -1, MIN_REP_TO_DOWNVOTE = 125;
+    /** Like the real site, reputation never drops below 1. */
+    static void adjust(User u, int delta) { u.reputation = Math.max(1, u.reputation + delta); }
 }
 
 record Event(String type, String userId, String text) {}
@@ -82,18 +84,18 @@ public class StackOverflow {
         if (prev != null) {
             VoteType old = prev == 1 ? VoteType.UP : VoteType.DOWN;
             if (old == t) return;                                        // same vote again: no-op
-            p.author.reputation -= ReputationPolicy.forVote(p, old);
+            ReputationPolicy.adjust(p.author, -(ReputationPolicy.forVote(p, old)));
         }
-        p.author.reputation += ReputationPolicy.forVote(p, t);
-        if (t == VoteType.DOWN && p instanceof Answer) voter.reputation += ReputationPolicy.DOWNVOTE_COST_TO_VOTER;
+        ReputationPolicy.adjust(p.author, ReputationPolicy.forVote(p, t));
+        if (t == VoteType.DOWN && p instanceof Answer) ReputationPolicy.adjust(voter, ReputationPolicy.DOWNVOTE_COST_TO_VOTER);
     }
 
     public synchronized void accept(User asker, String answerId) {
         Answer a = (Answer) posts.get(answerId);
         if (a.question.author != asker) throw new IllegalStateException("only the asker can accept");
-        if (a.question.accepted != null) a.question.accepted.author.reputation -= ReputationPolicy.ACCEPTED;   // switching accepted answer
+        if (a.question.accepted != null) ReputationPolicy.adjust(a.question.accepted.author, -(ReputationPolicy.ACCEPTED));   // switching accepted answer
         a.question.accepted = a;
-        a.author.reputation += ReputationPolicy.ACCEPTED;
+        ReputationPolicy.adjust(a.author, ReputationPolicy.ACCEPTED);
         emit(new Event("ACCEPTED", a.author.id, "your answer was accepted"));
     }
 

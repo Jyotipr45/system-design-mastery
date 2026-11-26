@@ -10,6 +10,7 @@ record PaymentResult(boolean success, String reference) {}
 
 /* ---- Third party SDKs we cannot change, each with its own weird API ---- */
 class RazorpayClient {
+    // (third-party SDK we cannot change: it wants RUPEES as a double, a design we would never choose ourselves)
     String createPayment(double amountInRupees, String receipt) { return "rzp_" + receipt + "_" + amountInRupees; }
 }
 class LegacyBankApi {
@@ -47,6 +48,6 @@ public class Demo {
     public static void main(String[] args) {
         List<PaymentGateway> gateways = List.of(new RazorpayAdapter(new RazorpayClient()), new LegacyBankAdapter(new LegacyBankApi(), "ACC-77"));
         for (PaymentGateway g : gateways)
-            System.out.println(g.getClass().getSimpleName() + " -> " + new CheckoutService(g).checkout("ORD-9", 2_49_900));
+            System.out.println(g.getClass().getSimpleName() + " -> " + new CheckoutService(g).checkout("ORD-9", 2_49_900));   // 2_49_900 paise = Rs. 2,499.00
     }
 }

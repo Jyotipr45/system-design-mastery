@@ -17,28 +17,34 @@ abstract class Order implements Payable {
     protected Order(String id) { this.id = id; }
 
     // shared, concrete behaviour
-    public final String summary() { return getClass().getSimpleName() + " " + id + " due=" + amountDuePaise() + (refunded ? " (refunded)" : ""); }
+    public final String summary() {
+        return getClass().getSimpleName() + " " + id + " total=" + Demo.rs(amountDuePaise())
+                + (refunded ? " (REFUNDED, customer owes nothing)" : "");
+    }
     protected void markRefunded() { refunded = true; }
 }
 
 class OnlineOrder extends Order implements Refundable, Trackable {
-    private final long price;
-    OnlineOrder(String id, long price) { super(id); this.price = price; }
-    public long amountDuePaise() { return price + 4_000; }   // + delivery fee
+    private final long pricePaise;
+    OnlineOrder(String id, long pricePaise) { super(id); this.pricePaise = pricePaise; }
+    public long amountDuePaise() { return pricePaise + 4_000; }   // + Rs. 40 delivery fee
     public void refund() { markRefunded(); System.out.println("  refunded " + id); }
     public String trackingId() { return "TRK-" + id; }
 }
 
 class StoreOrder extends Order {
-    private final long price;
-    StoreOrder(String id, long price) { super(id); this.price = price; }
-    public long amountDuePaise() { return price; }
+    private final long pricePaise;
+    StoreOrder(String id, long pricePaise) { super(id); this.pricePaise = pricePaise; }
+    public long amountDuePaise() { return pricePaise; }
 }
 
+// Amounts are in PAISE: 1_00_000 paise = Rs. 1,000.
 public class Demo {
+    static String rs(long paise) { return String.format("Rs. %,d.%02d", paise / 100, paise % 100); }
+
     public static void main(String[] args) {
-        OnlineOrder o = new OnlineOrder("A1", 100_000);
-        StoreOrder s = new StoreOrder("B2", 50_000);
+        OnlineOrder o = new OnlineOrder("A1", 1_00_000);   // Rs. 1,000 + Rs. 40 delivery
+        StoreOrder s = new StoreOrder("B2", 50_000);       // Rs. 500
         System.out.println(o.summary());
         System.out.println(s.summary());
 

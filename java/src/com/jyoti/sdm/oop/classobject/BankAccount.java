@@ -3,6 +3,16 @@ package com.jyoti.sdm.oop.classobject;
 /**
  * A class is a blueprint. It describes STATE (fields) and BEHAVIOUR (methods).
  * Every object created from it gets its own copy of the instance fields.
+ *
+ * MONEY RULE used everywhere in this class:
+ *   - Internally the balance is a long number of PAISE (1 rupee = 100 paise).
+ *   - Every method that takes or returns an amount says "Paise" in its name or parameter,
+ *     so a caller can never confuse rupees with paise.
+ *   - Use BankAccount.rupees(500) to convert a rupee amount into paise before passing it in.
+ *   - For display, use formattedBalance(), which always prints rupees, e.g. "Rs. 12,000.00".
+ *
+ * NOTE on numbers like 10_000: the underscore is only a digit separator for humans
+ * (Java 7+). 10_000 is exactly the same int as 10000. The compiler ignores the underscores.
  */
 public class BankAccount {
 
@@ -30,28 +40,44 @@ public class BankAccount {
         this(owner, 0);
     }
 
-    // Behaviour: methods operate on THIS object's state
-    public void deposit(long paise) {
-        if (paise <= 0) throw new IllegalArgumentException("deposit must be positive");
-        balanceInPaise += paise;
+    // Behaviour: methods operate on THIS object's state. Amounts are in PAISE.
+    public void deposit(long amountInPaise) {
+        if (amountInPaise <= 0) throw new IllegalArgumentException("deposit must be positive");
+        balanceInPaise = Math.addExact(balanceInPaise, amountInPaise); // throws instead of silently overflowing
     }
 
-    public void withdraw(long paise) {
-        if (paise <= 0) throw new IllegalArgumentException("withdrawal must be positive");
-        if (paise > balanceInPaise) throw new IllegalStateException("insufficient funds in " + accountNumber);
-        balanceInPaise -= paise;
+    public void withdraw(long amountInPaise) {
+        if (amountInPaise <= 0) throw new IllegalArgumentException("withdrawal must be positive");
+        if (amountInPaise > balanceInPaise) {
+            throw new IllegalStateException("insufficient funds in " + accountNumber
+                    + ": balance " + format(balanceInPaise) + ", requested " + format(amountInPaise));
+        }
+        balanceInPaise -= amountInPaise;
     }
 
-    public long balance() { return balanceInPaise; }
+    public long balanceInPaise() { return balanceInPaise; }          // raw value, for calculations
+    public String formattedBalance() { return format(balanceInPaise); } // for humans, always rupees
     public String accountNumber() { return accountNumber; }
     public String owner() { return owner; }
 
-    // static method: no "this", works without any object
+    // static methods: no "this", they work without any object
     public static int accountsOpened() { return accountsOpened; }
     public static String bankName() { return BANK_NAME; }
 
+    /** Converts whole rupees to paise: rupees(150) == 15_000. */
+    public static long rupees(long wholeRupees) {
+        return Math.multiplyExact(wholeRupees, 100L);
+    }
+
+    /** Formats paise as rupees with exactly two decimals, without ever using double. */
+    public static String format(long paise) {
+        String sign = paise < 0 ? "-" : "";
+        long abs = Math.abs(paise);
+        return String.format("%sRs. %,d.%02d", sign, abs / 100, abs % 100);
+    }
+
     @Override
     public String toString() {
-        return accountNumber + " [" + owner + "] balance=" + (balanceInPaise / 100.0);
+        return accountNumber + " [" + owner + "] balance = " + formattedBalance();
     }
 }

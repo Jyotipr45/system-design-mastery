@@ -1,6 +1,9 @@
 package com.jyoti.sdm.patterns.abstractfactory;
 
 /* A FAMILY of products that must be used together: payment + invoice + tax for one country. */
+// All amounts are in MINOR units (paise / cents): 1_00_000 = 1,000.00. Formatted without double.
+final class Fmt { static String m(long minor) { return String.format("%,d.%02d", minor / 100, minor % 100); } }
+
 interface PaymentProcessor { String pay(long amount); }
 interface InvoiceFormatter { String format(long amount, long tax); }
 interface TaxPolicy { long tax(long amount); }
@@ -13,8 +16,8 @@ interface RegionFactory {
 }
 
 /* India family */
-class UpiProcessor implements PaymentProcessor { public String pay(long a) { return "UPI collect for INR " + a / 100.0; } }
-class GstInvoice implements InvoiceFormatter { public String format(long a, long t) { return "GST INVOICE: amount " + a / 100.0 + " + GST " + t / 100.0; } }
+class UpiProcessor implements PaymentProcessor { public String pay(long a) { return "UPI collect for INR " + Fmt.m(a); } }
+class GstInvoice implements InvoiceFormatter { public String format(long a, long t) { return "GST INVOICE: amount INR " + Fmt.m(a) + " + GST INR " + Fmt.m(t) + " = INR " + Fmt.m(a + t); } }
 class GstPolicy implements TaxPolicy { public long tax(long a) { return a * 18 / 100; } }
 class IndiaFactory implements RegionFactory {
     public PaymentProcessor payments() { return new UpiProcessor(); }
@@ -23,8 +26,8 @@ class IndiaFactory implements RegionFactory {
 }
 
 /* Europe family */
-class SepaProcessor implements PaymentProcessor { public String pay(long a) { return "SEPA debit for EUR " + a / 100.0; } }
-class VatInvoice implements InvoiceFormatter { public String format(long a, long t) { return "VAT INVOICE: net " + a / 100.0 + " VAT " + t / 100.0; } }
+class SepaProcessor implements PaymentProcessor { public String pay(long a) { return "SEPA debit for EUR " + Fmt.m(a); } }
+class VatInvoice implements InvoiceFormatter { public String format(long a, long t) { return "VAT INVOICE: net EUR " + Fmt.m(a) + " + VAT EUR " + Fmt.m(t) + " = EUR " + Fmt.m(a + t); } }
 class VatPolicy implements TaxPolicy { public long tax(long a) { return a * 20 / 100; } }
 class EuropeFactory implements RegionFactory {
     public PaymentProcessor payments() { return new SepaProcessor(); }
@@ -48,7 +51,7 @@ public class Demo {
         for (String region : new String[]{"IN", "EU"}) {
             RegionFactory factory = region.equals("IN") ? new IndiaFactory() : new EuropeFactory();   // chosen once, at startup
             System.out.println("Region " + region + ":");
-            new Checkout(factory).run(100_000);
+            new Checkout(factory).run(1_00_000);   // 1,000.00 in minor units
         }
     }
 }

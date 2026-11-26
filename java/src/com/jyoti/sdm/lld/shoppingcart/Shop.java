@@ -42,9 +42,9 @@ class Cart {
 record PriceLine(String label, long amount) {}
 record PriceBreakdown(long subtotal, List<PriceLine> adjustments, long total) {
     @Override public String toString() {
-        StringBuilder sb = new StringBuilder("subtotal " + subtotal / 100.0);
-        adjustments.forEach(a -> sb.append(", ").append(a.label()).append(" ").append(a.amount() / 100.0));
-        return sb.append(" => total ").append(total / 100.0).toString();
+        StringBuilder sb = new StringBuilder("subtotal " + String.format("Rs. %,d.%02d", (subtotal) / 100, Math.abs((subtotal) % 100)));
+        adjustments.forEach(a -> sb.append(", ").append(a.label()).append(" ").append(String.format("Rs. %,d.%02d", (a.amount()) / 100, Math.abs((a.amount()) % 100))));
+        return sb.append(" => total ").append(String.format("Rs. %,d.%02d", (total) / 100, Math.abs((total) % 100))).toString();
     }
 }
 

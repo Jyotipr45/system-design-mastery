@@ -14,7 +14,7 @@ public class Demo {
         h.addRoom("101", RoomType.DOUBLE); h.addRoom("102", RoomType.DOUBLE); h.addRoom("201", RoomType.SUITE);
 
         Booking a = h.book("Asha", RoomType.DOUBLE, stay("2026-12-20", "2026-12-24"));
-        System.out.println("Asha -> room " + a.room().number + " for " + a.stay().nights() + " nights, Rs " + a.amount());
+        System.out.println("Asha -> room " + a.room().number + " for " + a.stay().nights() + " nights, Rs. " + String.format("%,d", a.amount()) + " (whole rupees)");
         Booking b = h.book("Ravi", RoomType.DOUBLE, stay("2026-12-22", "2026-12-26"));
         System.out.println("Ravi (overlapping dates) -> room " + b.room().number);
         Booking c = h.book("Meera", RoomType.DOUBLE, stay("2026-12-24", "2026-12-25"));

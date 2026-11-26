@@ -58,9 +58,9 @@ public class Demo {
 
         EventBus bus = new EventBus();
         bus.on(OrderPlaced.class, e -> System.out.println("  email: order " + e.orderId() + " confirmed"));
-        bus.on(OrderPlaced.class, e -> System.out.println("  analytics: revenue +" + e.amount()));
+        bus.on(OrderPlaced.class, e -> System.out.println("  analytics: revenue +" + String.format("Rs. %,d.%02d", e.amount() / 100, e.amount() % 100)));   // amount is in paise
         bus.on(OrderCancelled.class, e -> System.out.println("  refund started for " + e.orderId()));
-        bus.publish(new OrderPlaced("O-1", 49_900));
+        bus.publish(new OrderPlaced("O-1", 49_900));   // Rs. 499.00 in paise
         bus.publish(new OrderCancelled("O-1"));
     }
 }

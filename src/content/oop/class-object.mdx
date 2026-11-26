@@ -27,7 +27,7 @@ When you read a requirement, ask: **"Is this a thing with its own data and behav
 
 ## What happens in memory
 
-When you write `BankAccount a = new BankAccount("Asha", 10_000);`:
+When you write `BankAccount a = new BankAccount("Asha", rupees(10_000));`:
 
 1. The JVM allocates space for a new object on the **heap**.
 2. Fields get default values (0, null, false), then the constructor runs and sets real values.
@@ -65,8 +65,8 @@ acc.setBalance(-500);                  // nothing prevents a negative balance
 
 ```java
 // title: GOOD constructor enforces the rules
-BankAccount acc = new BankAccount("Asha", 10_000);  // valid from the first moment
-acc.withdraw(50_000);                               // throws: insufficient funds
+BankAccount acc = new BankAccount("Asha", rupees(10_000)); // valid from the first moment
+acc.withdraw(rupees(50_000));                              // throws: insufficient funds
 ```
 
 <Callout type="tip">
@@ -104,6 +104,34 @@ An object lives as long as something **reachable** references it. When no live r
 <Deep title="Why money is stored as long paise, not double" level="Beginner">
 
 `0.1 + 0.2` in `double` is `0.30000000000000004`. Floating point cannot represent most decimal fractions exactly. For money, store the smallest unit (paise, cents) in a `long`, or use `BigDecimal`. Interviewers notice this.
+
+Storing paise creates a new risk: **mixing units**. If the constructor takes paise, `toString()` prints rupees and `balance()` returns raw paise, the same account looks like `50.0` in one line and `5000` in the next, and a caller who passes `5000` meaning "five thousand rupees" silently deposits fifty rupees. This class avoids that with three rules:
+
+1. Every amount parameter and getter says its unit in its name: `deposit(long amountInPaise)`, `balanceInPaise()`.
+2. A single conversion helper turns rupees into paise: `rupees(5_000)` returns `5_00_000` paise.
+3. Humans only ever see one format: `formattedBalance()` always prints rupees with two decimals, like `Rs. 12,000.50`.
+
+```java
+// title: BAD the unit is invisible at the call site
+account.deposit(5000);           // rupees? paise? nobody can tell
+System.out.println(account.balance()); // prints 5000 (paise) while toString() prints 50.0 (rupees)
+```
+
+```java
+// title: GOOD the unit is visible at the call site
+account.deposit(rupees(5_000));  // clearly Rs. 5,000
+account.deposit(50);             // parameter is amountInPaise, so this is 50 paise
+System.out.println(account.formattedBalance()); // Rs. 5,000.50
+```
+
+In a real system you would go one step further and make a `Money` value object (see the Immutability lesson), so a plain `long` can never be passed where money is expected.
+</Deep>
+
+<Deep title="What does the underscore in 10_000 mean?" level="Beginner">
+
+Since Java 7 you may put underscores between digits of a numeric literal to make it readable. The compiler removes them, so `10_000 == 10000`, `1_000_000 == 1000000` and `5_00_000 == 500000` (Indian grouping works too, the position of the underscore does not matter). They change nothing at runtime.
+
+Rules: an underscore must sit **between two digits**. It cannot start or end the number (`_100`, `100_`), cannot touch the decimal point (`1_.5`), and cannot touch a suffix (`100_L`). Valid examples: `1_000L`, `3.141_592`, `0xFF_FF`, `0b1010_0101`.
 </Deep>
 
 ## Interview questions

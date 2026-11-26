@@ -22,7 +22,9 @@ final class Money {
     long minorUnits() { return minorUnits; }
     @Override public boolean equals(Object o) { return o instanceof Money m && m.minorUnits == minorUnits && m.currency.equals(currency); }
     @Override public int hashCode() { return Objects.hash(minorUnits, currency); }
-    @Override public String toString() { return currency.getCurrencyCode() + " " + minorUnits / 100.0; }
+    @Override public String toString() {          // format from the long, never via double
+        return String.format("%s %,d.%02d", currency.getCurrencyCode(), minorUnits / 100, Math.abs(minorUnits % 100));
+    }
 }
 
 /** Java 16+ record: immutable value object in one line. Add validation in the compact constructor. */
@@ -40,8 +42,8 @@ record Team(String name, List<String> members) {
 public class Demo {
     public static void main(String[] args) {
         Currency inr = Currency.getInstance("INR");
-        Money a = new Money(10_000, inr);
-        Money b = a.plus(new Money(2_550, inr));
+        Money a = new Money(10_000, inr);            // 10_000 paise = INR 100.00 (underscore = digit separator)
+        Money b = a.plus(new Money(2_550, inr));     // + INR 25.50 = INR 125.50, in a NEW object
         System.out.println("a = " + a + " (unchanged), b = " + b);
         System.out.println("value equality: " + new Money(5, inr).equals(new Money(5, inr)));
 

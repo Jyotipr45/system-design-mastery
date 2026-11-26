@@ -24,7 +24,7 @@ const listFile = join(out, 'sources.txt')
 writeFileSync(listFile, files.map((f) => `"${f.replace(/\\/g, '/')}"`).join('\n'))
 
 console.log(`Compiling ${files.length} Java files...`)
-const c = spawnSync('javac', ['--release', '17', '-encoding', 'UTF-8', '-d', out, `@${listFile}`], { stdio: 'inherit', shell: process.platform === 'win32' })
+const c = spawnSync('javac', ['--release', '17', '-encoding', 'UTF-8', '-d', out, `@${listFile}`], { stdio: 'inherit' })
 if (c.status !== 0) { console.error('Compilation failed. Make sure JDK 17+ is installed and javac is on PATH.'); process.exit(1) }
 
 const demos = files
@@ -39,7 +39,7 @@ if (!target) {
   process.exit(0)
 }
 
-const run = (cls) => spawnSync('java', ['-cp', out, cls], { encoding: 'utf8', timeout: 60000, shell: process.platform === 'win32' })
+const run = (cls) => spawnSync('java', ['-cp', out, cls], { encoding: 'utf8', timeout: 60000 })
 
 if (target === 'all') {
   let failed = 0
@@ -56,5 +56,5 @@ if (target === 'all') {
 
 const cls = 'com.jyoti.sdm.' + target.replace(/[\\/]/g, '.').replace(/\.Demo$/, '') + '.Demo'
 if (!demos.includes(cls)) { console.error(`No demo found: ${cls}`); process.exit(1) }
-const r = spawnSync('java', ['-cp', out, cls], { stdio: 'inherit', shell: process.platform === 'win32' })
+const r = spawnSync('java', ['-cp', out, cls], { stdio: 'inherit' })
 process.exit(r.status ?? 0)

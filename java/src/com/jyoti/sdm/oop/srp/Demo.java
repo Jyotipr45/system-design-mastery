@@ -5,14 +5,14 @@ import java.util.List;
 
 /* ======================= BAD: one class, many reasons to change ======================= */
 class InvoiceGodClass {
-    private final List<long[]> lines = new ArrayList<>(); // {qty, unitPrice}
+    private final List<long[]> lines = new ArrayList<>(); // {qty, unitPricePaise}
     void addLine(long qty, long price) { lines.add(new long[]{qty, price}); }
 
     long total() {                                   // reason 1: pricing / tax rules change
         long sum = lines.stream().mapToLong(l -> l[0] * l[1]).sum();
         return sum + sum * 18 / 100;
     }
-    String toPdf() { return "%PDF " + total(); }     // reason 2: document format changes
+    String toPdf() { return "%PDF invoice total=" + Demo.rs(total()); }     // reason 2: document format changes
     void saveToDb() { System.out.println("  INSERT INTO invoices ..."); }   // reason 3: storage changes
     void email(String to) { System.out.println("  SMTP to " + to); }        // reason 4: delivery changes
 }
@@ -40,7 +40,7 @@ class TaxCalculator {                                 // changes only when tax r
 
 interface InvoiceFormatter { String format(Invoice inv, long total); }   // changes only when the format changes
 class PlainTextFormatter implements InvoiceFormatter {
-    public String format(Invoice inv, long total) { return "Invoice " + inv.id() + " total=" + total / 100.0; }
+    public String format(Invoice inv, long total) { return "Invoice " + inv.id() + " total=" + Demo.rs(total); }
 }
 
 interface InvoiceRepository { void save(Invoice inv); }                  // changes only when storage changes
@@ -67,11 +67,15 @@ class BillingService {
     }
 }
 
+// All amounts are in PAISE: 50_000 paise = Rs. 500. Both versions bill the SAME items so the totals match.
 public class Demo {
+    static String rs(long paise) { return String.format("Rs. %,d.%02d", paise / 100, paise % 100); }
+
     public static void main(String[] args) {
         System.out.println("BAD god class:");
         InvoiceGodClass bad = new InvoiceGodClass();
-        bad.addLine(2, 50_000);
+        bad.addLine(2, 50_000);   // 2 x Rs. 500
+        bad.addLine(1, 20_000);   // 1 x Rs. 200  -> subtotal Rs. 1,200, +18% GST = Rs. 1,416
         System.out.println("  " + bad.toPdf());
         bad.saveToDb(); bad.email("a@b.com");
 

@@ -17,7 +17,7 @@ public class Demo {
         Period twoDays = new Period(t0, t0.plus(Duration.ofHours(50)));
 
         Reservation r = cr.reserve("Asha", "BLR", VehicleCategory.SUV, twoDays);
-        System.out.println("Asha: " + r.vehicle().model() + " for " + twoDays.hours() + "h, quote Rs " + r.quotedPaise() / 100.0);
+        System.out.println("Asha: " + r.vehicle().model() + " for " + twoDays.hours() + "h, quote " + String.format("Rs. %,d.%02d", (r.quotedPaise()) / 100, Math.abs((r.quotedPaise()) % 100)));
         try { cr.reserve("Ravi", "BLR", VehicleCategory.SUV, new Period(t0.plus(Duration.ofHours(10)), t0.plus(Duration.ofHours(20)))); }
         catch (IllegalStateException e) { System.out.println("Ravi: " + e.getMessage()); }
         System.out.println("pickup -> " + cr.transition(r.id(), ReservationStatus.PICKED_UP).status());

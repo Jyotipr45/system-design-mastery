@@ -54,7 +54,7 @@ public class Wallet {
             try {
                 Transaction again = byIdemKey.get(key);
                 if (again != null) return again;
-                if (!fromIsExternal && from.balancePaise < amount) throw new InsufficientFundsException(from.owner + " has only " + from.balancePaise / 100.0);
+                if (!fromIsExternal && from.balancePaise < amount) throw new InsufficientFundsException(from.owner + " has only " + String.format("Rs. %,d.%02d", (from.balancePaise) / 100, Math.abs((from.balancePaise) % 100)));
                 Instant now = Instant.now();
                 Transaction t = new Transaction("T" + seq.incrementAndGet(), kind, fromId, toId, amount, key, now);
                 ledger.add(new LedgerEntry(t.id(), fromId, EntryType.DEBIT, amount, now));

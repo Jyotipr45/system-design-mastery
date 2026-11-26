@@ -29,7 +29,8 @@ public class Demo {
         lib.reserve("m2", "978-1449373320");
 
         clock.now = clock.now.plus(Duration.ofDays(17));                    // 3 days late
-        System.out.println("Asha returns late, fine = Rs " + lib.returnCopy(l1.copy().barcode) / 100.0);
+        long finePaise = lib.returnCopy(l1.copy().barcode);   // call ONCE: returning has side effects
+        System.out.println("Asha returns late, fine = " + String.format("Rs. %,d.%02d", finePaise / 100, finePaise % 100));
         Loan l2 = lib.checkout("m2", "978-1449373320");
         System.out.println("Ravi got the reserved copy " + l2.copy().barcode);
 

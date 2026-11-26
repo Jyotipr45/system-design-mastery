@@ -18,11 +18,11 @@ public class Demo {
             new TokenBucketLimiter(5, 5, t), new LeakyBucketLimiter(5, 5, t), new FixedWindowLimiter(5, 1000, t),
             new SlidingWindowLogLimiter(5, 1000, t), new SlidingWindowCounterLimiter(5, 1000, t));
 
-        System.out.println("Limit 5 per second. Pattern: 8 requests at t=0, 8 at t=900ms, 8 at t=1100ms");
+        System.out.println("Limit 5 per second. Pattern: 8 requests at t=900ms, 8 at t=1100ms, 8 at t=1500ms");
         for (RateLimiter rl : limiters) {
             fakeNanos.set(0);
             StringBuilder sb = new StringBuilder();
-            for (long at : new long[]{0, 900, 1100}) {
+            for (long at : new long[]{900, 1100, 1500}) {
                 fakeNanos.set(at * 1_000_000);
                 int ok = 0;
                 for (int i = 0; i < 8; i++) if (rl.allow("user-" + rl.name())) ok++;
@@ -30,7 +30,9 @@ public class Demo {
             }
             System.out.printf("  %-22s%s%n", rl.name(), sb);
         }
-        System.out.println("  (FixedWindow lets 10 through within 200ms around the 1s boundary: the classic burst bug)");
+        System.out.println("  FixedWindow: 5 at 900ms + 5 at 1100ms = 10 requests within 200ms, double the limit,");
+        System.out.println("  because the counter resets at the 1000ms boundary (the classic boundary burst bug).");
+        System.out.println("  The other four never allow more than about 5 in any 1 second span.");
 
         // Thread safety: 1000 concurrent requests against a bucket of 100 with no refill time passing.
         fakeNanos.set(0);

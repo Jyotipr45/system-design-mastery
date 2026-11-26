@@ -33,7 +33,7 @@ class EmployeeDiscount implements DiscountPolicy {
 // NEW requirement: students. We only ADD this class. Nothing existing changes.
 class StudentDiscount implements DiscountPolicy {
     public boolean appliesTo(String t) { return t.equals("STUDENT"); }
-    public long discount(long a) { return Math.min(a * 20 / 100, 50_000); }
+    public long discount(long a) { return Math.min(a * 20 / 100, 50_000); } // 20%, capped at Rs. 500 (50_000 paise)
 }
 
 class DiscountCalculator {
@@ -45,12 +45,16 @@ class DiscountCalculator {
     }
 }
 
+// All amounts in this file are in PAISE (Rs. 1 = 100 paise). 1_00_000 paise = Rs. 1,000.
 public class Demo {
+    static String rs(long paise) { return String.format("Rs. %,d.%02d", paise / 100, paise % 100); }
+
     public static void main(String[] args) {
-        System.out.println("bad PREMIUM: " + new DiscountCalculatorBad().discount("PREMIUM", 100_000));
+        long amount = 1_00_000; // Rs. 1,000.00 in paise (the underscores are only digit separators)
+        System.out.println("BAD  PREMIUM discount on " + rs(amount) + " = " + rs(new DiscountCalculatorBad().discount("PREMIUM", amount)));
         DiscountCalculator calc = new DiscountCalculator(List.of(
             new RegularDiscount(), new PremiumDiscount(), new EmployeeDiscount(), new StudentDiscount()));
         for (String t : List.of("REGULAR", "PREMIUM", "EMPLOYEE", "STUDENT"))
-            System.out.println(t + " discount on 1000.00 = " + calc.discount(t, 100_000) / 100.0);
+            System.out.println("GOOD " + t + " discount on " + rs(amount) + " = " + rs(calc.discount(t, amount)));
     }
 }

@@ -47,6 +47,6 @@ public class Demo {
 
         PriceItem meal = new Combo("Family meal", List.of(new Product("Burger", 199), new Product("Fries", 99),
             new Combo("Drinks pack", List.of(new Product("Cola", 60), new Product("Cola", 60)), 10)), 15);
-        System.out.println("nested combo price = " + meal.price());
+        System.out.println("nested combo price = Rs. " + meal.price() + "  (Burger 199 + Fries 99 + Drinks 108, then 15% off)");
     }
 }

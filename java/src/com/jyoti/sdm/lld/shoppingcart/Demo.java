@@ -18,7 +18,7 @@ public class Demo {
         asha.add("TEE", 2); asha.add("MUG", 3);
         System.out.println("quote: " + shop.quote(asha));
         Order o = shop.checkout(asha, amt -> true);
-        System.out.println("order " + o.id() + " paid " + o.price().total() / 100.0 + ", mugs left " + inv.available("MUG"));
+        System.out.println("order " + o.id() + " paid " + String.format("Rs. %,d.%02d", (o.price().total()) / 100, Math.abs((o.price().total()) % 100)) + ", mugs left " + inv.available("MUG"));
 
         Cart ravi = new Cart("ravi");
         ravi.add("MUG", 1);

@@ -22,5 +22,5 @@ class Payment {
     void setProvider(String p, String ref) { provider = p; providerRef = ref; }
     void setFailure(String f) { failureReason = f; }
     String provider() { return provider; }
-    @Override public String toString() { return id + " " + status + " via " + provider + " ref=" + providerRef + (failureReason != null ? " reason=" + failureReason : ""); }
+    @Override public String toString() { return id + " " + status + (provider != null ? " via " + provider + " ref=" + providerRef : "") + (failureReason != null ? " reason=" + failureReason : ""); }
 }

@@ -18,7 +18,7 @@ abstract class Employee {
 
     protected abstract long bonus();
 
-    public String describe() { return name + " earns " + monthlyPay(); }
+    public String describe() { return name + " earns Rs. " + String.format("%,d", monthlyPay()) + " per month"; }
 }
 
 /** IS-A: an Engineer IS an Employee. */
@@ -50,10 +50,13 @@ class SeniorManager extends Manager {
 
 public class Demo {
     public static void main(String[] args) {
-        System.out.println("Creating an engineer:");
+        // Salaries here are whole RUPEES per month (100_000 = Rs. 1,00,000; underscores are digit separators).
+        System.out.println("Creating an engineer (watch the constructor order):");
         Employee e = new Engineer("Asha", 100_000, 3);
+        System.out.println("Creating a manager and a senior manager:");
         Employee m = new Manager("Ravi", 120_000, 6);
         Employee s = new SeniorManager("Meera", 150_000, 6);
+        System.out.println("Pay (base + bonus):");
 
         for (Employee x : new Employee[]{e, m, s}) System.out.println(x.describe());
 

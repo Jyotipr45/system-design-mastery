@@ -12,11 +12,11 @@ public class Demo {
         atm.insertCard("CARD-1");
         System.out.println("wrong pin ok? " + atm.enterPin("0000"));
         System.out.println("right pin ok? " + atm.enterPin("1234"));
-        System.out.println("balance = " + atm.balance());
-        System.out.println("withdraw 6700 -> notes " + atm.withdraw(6700));
-        System.out.println("withdraw 900  -> notes " + atm.withdraw(900) + "  (2000s and 500s ran low, chain falls through)");
+        System.out.println("balance = Rs. " + atm.balance());
+        System.out.println("withdraw Rs. 6700 -> notes {denomination=count} " + atm.withdraw(6700));
+        System.out.println("withdraw Rs. 900  -> notes " + atm.withdraw(900) + "  (2000s and 500s ran low, chain falls through)");
         try { atm.withdraw(150); } catch (IllegalArgumentException e) { System.out.println("rejected: " + e.getMessage()); }
-        System.out.println("balance = " + atm.balance());
+        System.out.println("balance = Rs. " + atm.balance());
         atm.eject();
 
         atm.insertCard("CARD-1");

@@ -67,8 +67,9 @@ public class Demo {
         repo.save(new Customer(2, "Ravi", "SILVER"));                 // no SILVER policy -> Null Object
 
         PricingService pricing = ctx.get(PricingService.class);
-        System.out.println("Asha (GOLD) pays " + pricing.finalPrice(1, 10_000));
-        System.out.println("Ravi (SILVER, no policy) pays " + pricing.finalPrice(2, 10_000));
+        // Amounts here are whole rupees: 10_000 = Rs. 10,000 (underscore = digit separator)
+        System.out.println("Asha (GOLD) pays Rs. " + String.format("%,d", pricing.finalPrice(1, 10_000)) + " for a Rs. 10,000 cart");
+        System.out.println("Ravi (SILVER, no policy) pays Rs. " + String.format("%,d", pricing.finalPrice(2, 10_000)) + " for a Rs. 10,000 cart");
         System.out.println("repository instances created = " + created.get() + " (singleton scope)");
     }
 }

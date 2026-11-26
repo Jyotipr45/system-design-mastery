@@ -24,7 +24,7 @@ class InMemoryRepository<T extends Entity<ID>, ID> implements Repository<T, ID> 
     public List<T> findAll() { return new ArrayList<>(store.values()); }
 }
 
-record Product(Long id, String name, long price) implements Entity<Long> {}
+record Product(Long id, String name, long pricePaise) implements Entity<Long> {}  // 99_900 paise = Rs. 999
 record Customer(String id, String name) implements Entity<String> {}
 
 class Utils {

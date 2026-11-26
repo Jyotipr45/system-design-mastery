@@ -41,7 +41,7 @@ public class Demo {
             totalShip += i.accept(ship);
             System.out.println("  label: " + i.accept(label));
         }
-        System.out.println("tax = " + totalTax + ", shipping = " + totalShip);
+        System.out.println("tax = Rs. " + totalTax + ", shipping = Rs. " + totalShip + "  (prices in whole rupees)");
 
         // Java 17+ alternative for closed hierarchies: sealed interface + switch with patterns (Java 21 for full pattern switch).
     }

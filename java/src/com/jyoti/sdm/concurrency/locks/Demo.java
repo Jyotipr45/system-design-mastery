@@ -105,7 +105,7 @@ public class Demo {
 
         PriceTable pt = new PriceTable();
         pt.put("BOOK", 49_900);
-        System.out.println("read lock get = " + pt.get("BOOK"));
+        System.out.println("read lock get BOOK = " + pt.get("BOOK") + " paise (Rs. 499.00)");
 
         KeyedLocks kl = new KeyedLocks();
         System.out.println("keyed lock result = " + kl.withLock("spot-F1-07", () -> "parked in F1-07"));

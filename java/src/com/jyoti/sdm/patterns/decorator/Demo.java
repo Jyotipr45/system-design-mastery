@@ -34,7 +34,7 @@ class LoggingPriceService implements PriceService {
     public long priceOf(String sku) {
         long t = System.nanoTime();
         long p = inner.priceOf(sku);
-        System.out.println("  priceOf(" + sku + ") = " + p + " in " + (System.nanoTime() - t) / 1000 + " us");
+        System.out.println("  priceOf(" + sku + ") = Rs. " + p + " in " + (System.nanoTime() - t) / 1000 + " us");
         return p;
     }
 }
@@ -42,9 +42,9 @@ class LoggingPriceService implements PriceService {
 public class Demo {
     public static void main(String[] args) {
         Beverage order = new Caramel(new Milk(new ExtraShot(new Espresso())));   // wrap in any order, any number
-        System.out.println(order.description() + " = Rs " + order.cost());
+        System.out.println(order.description() + " = Rs. " + order.cost());   // whole rupees
         Beverage chai = new Milk(new Milk(new Tea()));                         // double milk, no new class needed
-        System.out.println(chai.description() + " = Rs " + chai.cost());
+        System.out.println(chai.description() + " = Rs. " + chai.cost());
 
         DbPriceService db = new DbPriceService();
         PriceService svc = new LoggingPriceService(new CachingPriceService(db));  // stack behaviours

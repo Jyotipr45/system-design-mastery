@@ -63,6 +63,6 @@ public class Demo {
         listeners.add(() -> System.out.println("  listener A"));
         listeners.add(() -> System.out.println("  listener B"));
         for (Runnable r : listeners) { r.run(); listeners.add(() -> {}); }   // no ConcurrentModificationException
-        System.out.println("listeners after iteration = " + listeners.size());
+        System.out.println("listeners after iteration = " + listeners.size() + " (loop saw a snapshot of 2, the 2 added during it are kept)");
     }
 }

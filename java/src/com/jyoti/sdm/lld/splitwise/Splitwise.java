@@ -46,7 +46,7 @@ class PercentSplit implements SplitStrategy {
 
 record Expense(String id, String description, String paidBy, long total, Map<String, Long> shares) {}
 record Transfer(String from, String to, long amount) {
-    @Override public String toString() { return from + " pays " + to + " Rs " + amount / 100.0; }
+    @Override public String toString() { return from + " pays " + to + " " + String.format("Rs. %,d.%02d", (amount) / 100, Math.abs((amount) % 100)); }
 }
 
 /** Balance sheet: net balance per user. Positive = others owe them; negative = they owe. */

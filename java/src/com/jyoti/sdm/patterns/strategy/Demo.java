@@ -46,16 +46,17 @@ public class Demo {
     public static void main(String[] args) {
         LocalDateTime in = LocalDateTime.of(2026, 11, 27, 10, 0), out = in.plusHours(4).plusMinutes(10);
         ParkingFeeCalculator calc = new ParkingFeeCalculator(new HourlyPricing(40));
-        System.out.println("hourly : " + calc.calculate(in, out));
+        // Parked 4h10m, billed as 5 started hours. Fees are whole rupees.
+        System.out.println("hourly : Rs. " + calc.calculate(in, out) + "  (5 h x Rs. 40)");
         calc.setStrategy(new FlatPricing(150));
-        System.out.println("flat   : " + calc.calculate(in, out));
+        System.out.println("flat   : Rs. " + calc.calculate(in, out));
         calc.setStrategy(new TieredPricing());
-        System.out.println("tiered : " + calc.calculate(in, out));
+        System.out.println("tiered : Rs. " + calc.calculate(in, out) + "  (2 h x Rs. 20 + 3 h x Rs. 50)");
 
         // Strategies are often just lambdas when the interface has one method:
         PricingStrategy freeFirst30 = d -> d.toMinutes() <= 30 ? 0 : 60;
         calc.setStrategy(freeFirst30);
-        System.out.println("lambda : " + calc.calculate(in, in.plusMinutes(20)));
+        System.out.println("lambda : Rs. " + calc.calculate(in, in.plusMinutes(20)) + "  (20 minutes, first 30 are free)");
 
         PricingSelector sel = new PricingSelector();
         for (DayOfWeek d : List.of(DayOfWeek.FRIDAY, DayOfWeek.SUNDAY))

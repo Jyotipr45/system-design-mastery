@@ -43,7 +43,10 @@ class ShoppingCart {
     }
 }
 
+// Prices are in PAISE: 39_900 paise = Rs. 399.00 (underscores are only digit separators).
 public class Demo {
+    static String rs(long paise) { return String.format("Rs. %,d.%02d", paise / 100, paise % 100); }
+
     public static void main(String[] args) {
         LeakyCart leaky = new LeakyCart();
         leaky.total = -50;                  // nothing stops this
@@ -51,9 +54,9 @@ public class Demo {
         System.out.println("Leaky cart total = " + leaky.total + " (invalid state!)");
 
         ShoppingCart cart = new ShoppingCart();
-        cart.add("BOOK-1", 2, 39_900);
-        cart.add("PEN-7", 5, 1_000);
-        System.out.println("Cart total = " + cart.totalPaise() / 100.0);
+        cart.add("BOOK-1", 2, 39_900);   // 2 x Rs. 399 = Rs. 798
+        cart.add("PEN-7", 5, 1_000);     // 5 x Rs. 10  = Rs. 50
+        System.out.println("Cart total = " + rs(cart.totalPaise()));   // Rs. 848.00
 
         try {
             cart.items().clear();           // read-only view

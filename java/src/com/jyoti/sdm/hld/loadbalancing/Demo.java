@@ -61,7 +61,9 @@ public class Demo {
                 inFlight.removeIf(f -> { if (f[0] <= 0) { servers.get((int) f[1]).active--; return true; } f[0]--; return false; });
                 for (int k = 0; k < 2; k++) {                 // 2 requests per tick
                     Server s = alg.pick(servers, "10.0.0." + rnd.nextInt(50));
-                    long work = Math.round((10 + rnd.nextInt(20)) / s.speed) + s.active;   // slower when busy
+                    // service time = (own work + a share of the queue already in flight) / server speed.
+                    // A 3x faster server finishes BOTH its own work and its backlog 3x faster.
+                    long work = Math.round((10 + rnd.nextInt(20) + 1.0 * s.active) / s.speed);
                     s.active++; s.served++; s.totalLatency += work;
                     inFlight.add(new long[]{work, servers.indexOf(s)});
                 }
